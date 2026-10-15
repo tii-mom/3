@@ -187,10 +187,10 @@ type CreateShopOrderResult struct {
 	ShopOrderID int64                `json:"shop_order_id"`
 	Payment     *CreateOrderResponse `json:"payment"`
 	// OrderNo 商城订单号，下单即生成（C+日期+随机串），供用户查单与后台按单号检索。
-	OrderNo                 string `json:"order_no"`
-	WalletAppliedCNYMinor   int64  `json:"wallet_applied_cny_minor"`
-	PayableCNYMinor         int64  `json:"payable_cny_minor"`
-	FullyPaidByWallet       bool   `json:"fully_paid_by_wallet"`
+	OrderNo               string `json:"order_no"`
+	WalletAppliedCNYMinor int64  `json:"wallet_applied_cny_minor"`
+	PayableCNYMinor       int64  `json:"payable_cny_minor"`
+	FullyPaidByWallet     bool   `json:"fully_paid_by_wallet"`
 }
 
 // ShopWalletBalance 是「我的返点余额」快照，用于下单页展示可用抵扣。
