@@ -1296,6 +1296,11 @@ func buildUpstreamTransport(settings poolSettings, proxyURL *url.URL, protocolMo
 // Go 默认惰性配置 http2 且 ReadIdleTimeout=0（不发健康 PING），无法检测被代理/NAT
 // 静默掐断的死连接。此处主动设置 ReadIdleTimeout/PingTimeout，让死连接被提前 PING
 // 出并关闭，请求得以重建连接而非挂到 TCP 重传超时。返回底层 *http2.Transport 便于测试。
+//
+// 无法返回 *http2.Transport 供断言，且改动触及 OpenAI 上游连接保活的行为敏感路径；
+// 待 stdlib 原生 API 覆盖这些能力后统一迁移。升级动机是 GO-2026-6617（CVE-2026-97032）。
+//
+//nolint:staticcheck // SA1019: x/net/http2 自 v0.60.0 起标记弃用，但替代路径（http.Transport.HTTP2）
 func enableOpenAIHTTP2KeepAlive(transport *http.Transport) (*http2.Transport, error) {
 	h2, err := http2.ConfigureTransports(transport)
 	if err != nil {

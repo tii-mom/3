@@ -128,6 +128,9 @@ func ProvideHTTPServer(cfg *config.Config, router *gin.Engine) *http.Server {
 	// 根据配置决定是否启用 H2C
 	if cfg.Server.H2C.Enabled {
 		h2cConfig := cfg.Server.H2C
+		//nolint:staticcheck // SA1019: h2c 需要暴露 MaxConcurrentStreams / MaxReadFrameSize / 上传缓冲
+		// 等高级调优项，stdlib 的 http.Server.Protocols 目前只提供开关、没有等价旋钮，
+		// 故仍需 x/net/http2。升级动机是 GO-2026-6617（CVE-2026-97032）。
 		if err := http2.ConfigureServer(server, &http2.Server{
 			MaxConcurrentStreams:         h2cConfig.MaxConcurrentStreams,
 			IdleTimeout:                  time.Duration(h2cConfig.IdleTimeout) * time.Second,

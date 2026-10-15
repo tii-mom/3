@@ -145,6 +145,8 @@ func isRetryableCodexModelsManifestTransportError(err error) bool {
 	if errors.As(err, &dnsErr) {
 		return true
 	}
+	//nolint:staticcheck // SA1019: 需按具体错误类型判定上游 GOAWAY 是否可重试，
+	// stdlib 尚未导出等价的类型化错误；升级动机是 GO-2026-6617（CVE-2026-97032）。
 	var goAwayErr http2.GoAwayError
 	if errors.As(err, &goAwayErr) {
 		return true
