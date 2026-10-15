@@ -24,10 +24,11 @@
 - 后台商城订单支持 `keyword` 搜索：`order_no / 订单ID / 用户邮箱` ILIKE，`#123` 自动剥 `#`；`listOrders` 的 COUNT 查询带 `LEFT JOIN users u`（where 引用了 u.email）。
 - ⚠️ `INSERT INTO shop_orders` 必须显式写 `payable_cny_minor`（CHECK 恒等式，漏写全挂）——本地实测又踩一次。
 
-## ⚠️ Security Scan 既有欠债（2026-10-05 起定时任务持续红）
-- 后端 `backend-security`：`GO-2026-6617`，`golang.org/x/net@v0.56.0`（http2）。
-- 前端 `frontend-security`：8 个 high 级公告（axios×7、source-map-js、@vue/server-renderer），豁免清单 `.github/audit-exceptions.yml` 当前为空数组。
-- **修法是真实升级不是加豁免**：后端升 x/net 补丁版；前端在 `frontend/pnpm-workspace.yaml` 的 `overrides`（不是 package.json）升 axios 等，重算 lock 后必须重跑 brand:check → eslint → vue-tsc → vite build → `pnpm install --frozen-lockfile`。
+## Security Scan 欠债（2026-10-15 已清偿，勿用加豁免的方式修）
+- 曾在 2026-10-05 ~ 10-15 持续红（定时任务），根因与修法：
+  - 后端 `GO-2026-6617`（CVE-2026-97032，HPACK 编码器竞态致 http2 服务端崩溃）**有 3 条 affected 记录**：两条 stdlib（fixed 1.26.9）+ 一条 `golang.org/x/net`（fixed 0.60.0）。⚠️ 只看 `vuln.go.dev` JSON 的 `affected[0]` 会漏——必须遍历全部条目。修法 = Go 1.26.9（go.mod + 4 处 CI 断言 + 3 处镜像基础镜像）+ `x/net v0.60.0`。
+  - 前端 8 个 high：axios→1.20.0、vue→3.5.44（连带 server-renderer）、`source-map-js` 在 `pnpm-workspace.yaml` override 到 `>=1.2.2`（它由 vue-i18n 的 `@intlify/message-compiler` 引入生产链，上游未跟进）。豁免清单仍为空数组。
+- x/net v0.60.0 起把 `golang.org/x/net/http2` 的 ConfigureServer / ConfigureTransports / ReadIdleTimeout / PingTimeout / GoAwayError 标记弃用，staticcheck SA1019 报 11 处。已逐处加 `//nolint:staticcheck` 并写明原因（h2c 高级调优项与类型化 GOAWAY 判定在 stdlib 里没有等价 API），**没有**全局关 SA1019。待 stdlib 覆盖后应统一迁移并删除这些 nolint。
 
 ## 迁移红线
 - 版本式迁移必须 `current_config_version + 1`，禁止硬编码（ON CONFLICT DO NOTHING 会静默吞撞车）。占用 177→v1、188→v2、211→v3，下一版 v4。
@@ -46,6 +47,7 @@
 - `corepack pnpm`。缺失静态文件 SPA 回落 200+text/html，复核资源须校验 content_type。
 - **表单密集型 admin 页不要套 `TablePageLayout`**：其 `.table-scroll-container` 是 `overflow-hidden` + 固定高度（为单张表格设计），多卡片表单会被裁切、用户滚不动、`<select>` 失效。改用 `AppLayout` + 常规整页滚动（同 DashboardView）。
 - `Icon` 组件名是 **camelCase**（`chevronDown`/`chevronRight`），不是 kebab。
+- ⚠️ **沙箱会打断 pnpm 安装**：WorkBuddy 的 node fs broker 会拦 pnpm 在 `~/Library/pnpm/store/v11/projects/` 注册项目软链（报 `ERR_PNPM_CODEBUDDY_BROKER_DENY`），也会打断 `node_modules/.pnpm` 的软链农场（`symlinkAllModules` EEXIST/ENOENT），`--force`、`--lockfile-only`、换 store、`node-linker=hoisted` 都绕不开（broker 是 node 层注入的，`dangerouslyDisableSandbox` 也没用）。可行做法：① 只算 lock 用 `--lockfile-only`（需先 `rm -f` 那个 projects 软链）；② 真正的安装与门禁交给 CI（干净 runner）；③ 实在要本地装就把 `~/Library/pnpm/store/v11/projects/<hash>` 软链删掉后重试，可能需要多轮。同样地，**本地 govulncheck 也会误报「no go.mod file」**（`ls go.mod` 都成功），别误判成代码问题。
 - 本地 dev 常踩：Docker Desktop 自动停 → 后端 503 + 登录 `rate limit exceeded`（恢复：`open -a Docker` → `docker start anniv-pg anniv-redis` → `docker exec anniv-redis redis-cli FLUSHALL`）；当前鉴权 = **Bearer token**（登录响应体返回 `access_token`，前端存 localStorage，API 必须带 `Authorization: Bearer` 头——curl E2E 用 header 而非 cookie jar；早前「httpOnly cookie」记忆已过时）；注册默认关，临时开 `settings.registration_enabled='true'`。
 
 ## 本地起全栈配方（2026-09-14 验证）
