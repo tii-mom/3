@@ -18,11 +18,16 @@
 - 两种钱分离：① `distribution_cash_wallets`（人民币，可提现/抵扣/兑额度）② `user_credit_accounts`（API 美元额度，不可提现/不可反向）。
 - 佣金明细读侧 = distribution_commissions ∪ shop_commission_records（带 source 字段），前端 `:key` 用 `${source}-${id}`。
 
-## 商城订单号（2026-10-15 修复，未 push）
+## 商城订单号（2026-10-15 修复并已上线）
 - 登录态与游客态订单统一有 `order_no`：下单即由 `generateShopOrderNo`（原 generateGuestOrderNo 改名，C+YYYYMMDD+6位随机，事务内查重）生成并落库，`CreateShopOrderResult.order_no` 返回；此前登录态 INSERT 漏写该列（迁移 206 只为游客链路加的），全链路无单号。
-- 历史 NULL 单号由迁移 `216_shop_order_no_backfill.sql` 回填：`C+日期+'-'+id`（连字符保证不与游客随机单号碰撞；幂等）；非财务列，未入 requiredFinancialMigrations（同 214 先例）。
+- 历史 NULL 单号由迁移 `216_shop_order_no_backfill.sql` 回填：`C+日期+'-'+id`（连字符保证不与游客随机单号碰撞；幂等）；非财务列，未入 requiredFinancialMigrations（同 214 先例）。**已上线**：生产 85 单全部有单号，0 残留 NULL。
 - 后台商城订单支持 `keyword` 搜索：`order_no / 订单ID / 用户邮箱` ILIKE，`#123` 自动剥 `#`；`listOrders` 的 COUNT 查询带 `LEFT JOIN users u`（where 引用了 u.email）。
 - ⚠️ `INSERT INTO shop_orders` 必须显式写 `payable_cny_minor`（CHECK 恒等式，漏写全挂）——本地实测又踩一次。
+
+## ⚠️ Security Scan 既有欠债（2026-10-05 起定时任务持续红）
+- 后端 `backend-security`：`GO-2026-6617`，`golang.org/x/net@v0.56.0`（http2）。
+- 前端 `frontend-security`：8 个 high 级公告（axios×7、source-map-js、@vue/server-renderer），豁免清单 `.github/audit-exceptions.yml` 当前为空数组。
+- **修法是真实升级不是加豁免**：后端升 x/net 补丁版；前端在 `frontend/pnpm-workspace.yaml` 的 `overrides`（不是 package.json）升 axios 等，重算 lock 后必须重跑 brand:check → eslint → vue-tsc → vite build → `pnpm install --frozen-lockfile`。
 
 ## 迁移红线
 - 版本式迁移必须 `current_config_version + 1`，禁止硬编码（ON CONFLICT DO NOTHING 会静默吞撞车）。占用 177→v1、188→v2、211→v3，下一版 v4。
