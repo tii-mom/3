@@ -244,7 +244,7 @@ FOR UPDATE`, productID).Scan(&name, &desc, &imageURL, &productType, &priceMinor,
 		return 0, "", "", 0, infraerrors.Conflict("SHOP_PRODUCT_SOLD_OUT", "product is sold out")
 	}
 
-	orderNo, err := generateGuestOrderNo(ctx, tx)
+	orderNo, err := generateShopOrderNo(ctx, tx)
 	if err != nil {
 		return 0, "", "", 0, err
 	}
@@ -567,7 +567,7 @@ WHERE tenant_id = 1 AND order_no = $1 AND guest_contact = $2 AND user_id = $3 AN
 	return nil
 }
 
-func generateGuestOrderNo(ctx context.Context, tx *sql.Tx) (string, error) {
+func generateShopOrderNo(ctx context.Context, tx *sql.Tx) (string, error) {
 	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	for attempt := 0; attempt < 8; attempt++ {
 		var sb strings.Builder

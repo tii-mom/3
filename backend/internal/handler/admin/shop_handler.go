@@ -159,7 +159,7 @@ func (h *ShopHandler) DeleteBanner(c *gin.Context) {
 
 func (h *ShopHandler) ListOrders(c *gin.Context) {
 	page, pageSize := response.ParsePagination(c)
-	items, total, err := h.shopService.AdminListOrders(c.Request.Context(), page, pageSize)
+	items, total, err := h.shopService.AdminListOrders(c.Request.Context(), page, pageSize, c.Query("keyword"))
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

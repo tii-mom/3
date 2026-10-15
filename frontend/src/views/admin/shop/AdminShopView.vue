@@ -191,9 +191,19 @@
           <h2 class="text-lg font-bold text-gray-950 dark:text-white">商城订单</h2>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">付款后先进入待发货，管理员填写内容后再发货给用户。</p>
         </div>
-        <div class="flex flex-wrap gap-2 text-xs font-semibold">
-          <span class="rounded-full bg-amber-50 px-3 py-1.5 text-amber-700 dark:bg-amber-500/10 dark:text-amber-200">待发货 {{ pendingOrdersCount }}</span>
-          <span class="rounded-full bg-emerald-50 px-3 py-1.5 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-200">已发货 {{ fulfilledOrdersCount }}</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap gap-2 text-xs font-semibold">
+            <span class="rounded-full bg-amber-50 px-3 py-1.5 text-amber-700 dark:bg-amber-500/10 dark:text-amber-200">待发货 {{ pendingOrdersCount }}</span>
+            <span class="rounded-full bg-emerald-50 px-3 py-1.5 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-200">已发货 {{ fulfilledOrdersCount }}</span>
+          </div>
+          <input
+            v-model="orderKeyword"
+            type="text"
+            class="input-field w-56 py-1.5 text-sm"
+            placeholder="搜索订单号 / 订单 ID / 邮箱"
+            @keyup.enter="searchOrders"
+          >
+          <button class="btn-secondary rounded-lg px-3 py-1.5 text-xs" @click="searchOrders">搜索</button>
         </div>
       </div>
       <div class="hidden overflow-x-auto lg:block">
@@ -213,6 +223,7 @@
             <tr v-for="order in orders" :key="order.id">
               <td class="px-5 py-4">
                 <div class="font-semibold text-gray-950 dark:text-white">#{{ order.id }} {{ order.snapshot_name }}</div>
+                <div v-if="order.order_no" class="text-xs text-gray-500">单号 {{ order.order_no }}</div>
                 <div class="text-xs text-gray-500">支付订单：{{ order.payment_order_id || '-' }}</div>
               </td>
               <td class="px-5 py-4">
@@ -220,7 +231,6 @@
                 <div v-if="order.guest_contact" class="mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-300">
                   游客联系方式：{{ order.guest_contact }}
                 </div>
-                <div v-if="order.order_no" class="mt-0.5 text-xs text-gray-500">单号 {{ order.order_no }}</div>
               </td>
               <td class="px-5 py-4">
                 <div class="font-semibold">¥{{ money(order.snapshot_price_cny_minor) }}</div>
@@ -257,6 +267,7 @@
             <div class="min-w-0">
               <div class="truncate font-semibold text-gray-950 dark:text-white">#{{ order.id }} {{ order.snapshot_name }}</div>
               <div class="mt-0.5 truncate text-xs text-gray-500">{{ order.user_email || `用户 #${order.user_id}` }}</div>
+              <div v-if="order.order_no" class="mt-0.5 truncate text-xs text-gray-500">单号 {{ order.order_no }}</div>
               <div v-if="order.guest_contact" class="mt-0.5 truncate text-xs font-medium text-emerald-600 dark:text-emerald-300">游客联系：{{ order.guest_contact }}</div>
             </div>
             <div class="shrink-0 text-right">
@@ -586,6 +597,7 @@ const tabs: Array<{ key: TabKey; label: string }> = [
 const products = ref<ShopProduct[]>([])
 const banners = ref<ShopBanner[]>([])
 const orders = ref<ShopOrder[]>([])
+const orderKeyword = ref('')
 const adminCategories = ref<AdminShopCategory[]>([])
 const fulfillingOrder = ref(false)
 const savingCategory = ref(false)
@@ -784,8 +796,13 @@ async function loadBanners() {
 }
 
 async function loadOrders() {
-  const res = await adminShopAPI.listOrders({ page: 1, page_size: 50 })
+  const res = await adminShopAPI.listOrders({ page: 1, page_size: 50, keyword: orderKeyword.value.trim() || undefined })
   orders.value = res.data.items || []
+}
+
+/** 按商城订单号 / 订单 ID / 用户邮箱搜索；留空则恢复全量列表 */
+function searchOrders() {
+  void loadOrders()
 }
 
 function canFulfillOrder(order: ShopOrder) {

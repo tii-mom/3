@@ -186,12 +186,11 @@ type ShopOrder struct {
 type CreateShopOrderResult struct {
 	ShopOrderID int64                `json:"shop_order_id"`
 	Payment     *CreateOrderResponse `json:"payment"`
-	// WalletAppliedCNYMinor 本单抵扣的返点余额；PayableCNYMinor 还需外部支付的金额。
-	WalletAppliedCNYMinor int64 `json:"wallet_applied_cny_minor"`
-	PayableCNYMinor       int64 `json:"payable_cny_minor"`
-	// FullyPaidByWallet 为 true 时没有外部支付环节：订单已经直接进入交付，
-	// 前端不要再去拉起支付渠道，直接跳订单页。
-	FullyPaidByWallet bool `json:"fully_paid_by_wallet"`
+	// OrderNo 商城订单号，下单即生成（C+日期+随机串），供用户查单与后台按单号检索。
+	OrderNo                 string `json:"order_no"`
+	WalletAppliedCNYMinor   int64  `json:"wallet_applied_cny_minor"`
+	PayableCNYMinor         int64  `json:"payable_cny_minor"`
+	FullyPaidByWallet       bool   `json:"fully_paid_by_wallet"`
 }
 
 // ShopWalletBalance 是「我的返点余额」快照，用于下单页展示可用抵扣。
@@ -449,7 +448,7 @@ func (s *ShopService) DeleteBanner(ctx context.Context, id int64) error {
 }
 
 func (s *ShopService) CreateOrderAndPayment(ctx context.Context, userID int64, productID int64, paymentType, returnURL, clientIP, srcHost, srcURL, locale string, isMobile, isWeChatBrowser bool, openID string, useWallet bool) (*CreateShopOrderResult, error) {
-	shopOrderID, payableMinor, appliedMinor, err := s.createPendingShopOrder(ctx, userID, productID, useWallet)
+	shopOrderID, orderNo, payableMinor, appliedMinor, err := s.createPendingShopOrder(ctx, userID, productID, useWallet)
 	if err != nil {
 		return nil, err
 	}
@@ -463,6 +462,7 @@ func (s *ShopService) CreateOrderAndPayment(ctx context.Context, userID int64, p
 		}
 		return &CreateShopOrderResult{
 			ShopOrderID:           shopOrderID,
+			OrderNo:               orderNo,
 			WalletAppliedCNYMinor: appliedMinor,
 			PayableCNYMinor:       0,
 			FullyPaidByWallet:     true,
@@ -503,6 +503,7 @@ func (s *ShopService) CreateOrderAndPayment(ctx context.Context, userID int64, p
 	}
 	return &CreateShopOrderResult{
 		ShopOrderID:           shopOrderID,
+		OrderNo:               orderNo,
 		Payment:               paymentResp,
 		WalletAppliedCNYMinor: appliedMinor,
 		PayableCNYMinor:       payableMinor,
@@ -511,13 +512,14 @@ func (s *ShopService) CreateOrderAndPayment(ctx context.Context, userID int64, p
 
 // createPendingShopOrder 创建待支付订单，并按需用返点余额抵扣。
 //
-// 返回 (shopOrderID, payableMinor, appliedMinor)：
+// 返回 (shopOrderID, orderNo, payableMinor, appliedMinor)：
+//   - orderNo 是商城订单号（事务内生成，保证不与已有单号重复）；
 //   - appliedMinor 是实际抵扣金额（余额不足时按可用余额抵扣，可能为 0）；
 //   - payableMinor 是还需外部支付的金额，为 0 表示全额抵扣。
-func (s *ShopService) createPendingShopOrder(ctx context.Context, userID, productID int64, useWallet bool) (int64, int64, int64, error) {
+func (s *ShopService) createPendingShopOrder(ctx context.Context, userID, productID int64, useWallet bool) (int64, string, int64, int64, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, "", 0, 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	var name, desc, imageURL, productType, grantRaw, status string
@@ -531,44 +533,50 @@ FROM shop_products
 WHERE tenant_id = 1 AND id = $1 AND deleted_at IS NULL
 FOR UPDATE`, productID).Scan(&name, &desc, &imageURL, &productType, &priceMinor, &originalMinor, &grantRaw, &stock, &commissionBPS, &status)
 	if errors.Is(err, sql.ErrNoRows) || status != "published" {
-		return 0, 0, 0, infraerrors.NotFound("SHOP_PRODUCT_NOT_AVAILABLE", "product is not available")
+		return 0, "", 0, 0, infraerrors.NotFound("SHOP_PRODUCT_NOT_AVAILABLE", "product is not available")
 	}
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, "", 0, 0, err
 	}
 	if stock.Valid && stock.Int64 <= 0 {
-		return 0, 0, 0, infraerrors.Conflict("SHOP_PRODUCT_SOLD_OUT", "product is sold out")
+		return 0, "", 0, 0, infraerrors.Conflict("SHOP_PRODUCT_SOLD_OUT", "product is sold out")
+	}
+	// 订单号在事务内生成并落库：与免登录链路共用同一个生成器（前缀 C + 日期 + 随机串），
+	// 登录态订单从此也有单号，用户可查单、后台可按单号检索。
+	orderNo, err := generateShopOrderNo(ctx, tx)
+	if err != nil {
+		return 0, "", 0, 0, err
 	}
 	var shopOrderID int64
 	err = tx.QueryRowContext(ctx, `
 INSERT INTO shop_orders (tenant_id, user_id, product_id, snapshot_name, snapshot_description, snapshot_image_url,
-    snapshot_product_type, snapshot_price_cny_minor, snapshot_grant_usd_amount, snapshot_commission_bps, payable_cny_minor)
-VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $7)
-RETURNING id`, userID, productID, name, desc, imageURL, productType, priceMinor, grantRaw, commissionBPS).Scan(&shopOrderID)
+    snapshot_product_type, snapshot_price_cny_minor, snapshot_grant_usd_amount, snapshot_commission_bps, payable_cny_minor, order_no)
+VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $7, $10)
+RETURNING id`, userID, productID, name, desc, imageURL, productType, priceMinor, grantRaw, commissionBPS, orderNo).Scan(&shopOrderID)
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, "", 0, 0, err
 	}
 	// 先落单再抵扣：抵扣流水需要带上订单号作为幂等键。
 	var appliedMinor int64
 	if useWallet {
 		programID, err := enabledShopWalletProgramIDTx(ctx, tx)
 		if err != nil {
-			return 0, 0, 0, err
+			return 0, "", 0, 0, err
 		}
 		appliedMinor, err = debitWalletForShopOrderTx(ctx, tx, programID, userID, shopOrderID, priceMinor)
 		if err != nil {
-			return 0, 0, 0, err
+			return 0, "", 0, 0, err
 		}
 		if appliedMinor > 0 {
 			if _, err := tx.ExecContext(ctx, `UPDATE shop_orders SET wallet_applied_cny_minor = $2, payable_cny_minor = snapshot_price_cny_minor - $2, updated_at = NOW() WHERE id = $1`, shopOrderID, appliedMinor); err != nil {
-				return 0, 0, 0, err
+				return 0, "", 0, 0, err
 			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, 0, 0, err
+		return 0, "", 0, 0, err
 	}
-	return shopOrderID, priceMinor - appliedMinor, appliedMinor, nil
+	return shopOrderID, orderNo, priceMinor - appliedMinor, appliedMinor, nil
 }
 
 // shopWalletQueryer 让「查推广计划」既能跑在 *sql.Tx 上也能跑在 *sql.DB 上。
@@ -1003,14 +1011,18 @@ RETURNING id`, order.ID, order.ProductID, order.UserID, inviterID.Int64, baseMin
 }
 
 func (s *ShopService) ListMyOrders(ctx context.Context, userID int64, page, pageSize int) ([]ShopOrder, int64, error) {
-	return s.listOrders(ctx, userID, page, pageSize)
+	return s.listOrders(ctx, userID, page, pageSize, "")
 }
 
-func (s *ShopService) AdminListOrders(ctx context.Context, page, pageSize int) ([]ShopOrder, int64, error) {
-	return s.listOrders(ctx, 0, page, pageSize)
+// AdminListOrders 后台订单列表。keyword 支持按商城订单号 / 订单 ID / 用户邮箱模糊检索，
+// 兼容管理员直接粘贴前端展示的 "#123" 形式（# 前缀会被剥掉）。
+func (s *ShopService) AdminListOrders(ctx context.Context, page, pageSize int, keyword string) ([]ShopOrder, int64, error) {
+	kw := strings.TrimSpace(keyword)
+	kw = strings.TrimSpace(strings.TrimPrefix(kw, "#"))
+	return s.listOrders(ctx, 0, page, pageSize, kw)
 }
 
-func (s *ShopService) listOrders(ctx context.Context, userID int64, page, pageSize int) ([]ShopOrder, int64, error) {
+func (s *ShopService) listOrders(ctx context.Context, userID int64, page, pageSize int, keyword string) ([]ShopOrder, int64, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -1023,8 +1035,13 @@ func (s *ShopService) listOrders(ctx context.Context, userID int64, page, pageSi
 		args = append(args, userID)
 		where += fmt.Sprintf(" AND o.user_id = $%d", len(args))
 	}
+	// keyword 命中商城订单号 / 订单 ID / 用户邮箱（COALESCE 兜住历史 NULL 单号）。
+	if keyword != "" {
+		args = append(args, "%"+keyword+"%")
+		where += fmt.Sprintf(" AND (COALESCE(o.order_no, '') ILIKE $%d OR CAST(o.id AS TEXT) ILIKE $%d OR u.email ILIKE $%d)", len(args), len(args), len(args))
+	}
 	var total int64
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM shop_orders o WHERE `+where, args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM shop_orders o LEFT JOIN users u ON u.id = o.user_id WHERE `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	args = append(args, pageSize, (page-1)*pageSize)

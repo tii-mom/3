@@ -87,6 +87,8 @@ export interface ShopOrder {
 
 export interface CreateShopOrderResult {
   shop_order_id: number
+  /** 商城订单号，下单即生成；用户凭它查单、联系客服 */
+  order_no?: string
   /** 全额返点余额抵扣时没有外部支付单，此时 payment 缺失 */
   payment?: CreateOrderResult
   /** 本单抵扣的返点余额（分） */
@@ -250,7 +252,7 @@ export const adminShopAPI = {
   deleteBanner(id: number) {
     return apiClient.delete(`/admin/shop/banners/${id}`)
   },
-  listOrders(params?: { page?: number; page_size?: number }) {
+  listOrders(params?: { page?: number; page_size?: number; keyword?: string }) {
     return apiClient.get<BasePaginationResponse<ShopOrder>>('/admin/shop/orders', { params })
   },
   fulfillOrder(id: number, data: { fulfillment_note: string }) {
