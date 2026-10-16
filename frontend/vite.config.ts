@@ -6,15 +6,103 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 import seoPages from './src/content/seo-pages.json'
 import homeFaq from './src/content/home-faq.json'
-import {
-  fulfillmentHint,
-  fulfillmentLabel,
-  formatPrice,
-  loadCatalog,
-  productSlug,
-  type CatalogCategory,
-} from './src/utils/shopCatalog'
-import type { PublicProduct } from './src/api/publicShop'
+
+/**
+ * 以下商品目录逻辑刻意内联在此处，不从 ./src/* 导入。
+ * 原因：vite.config.ts 属于 tsconfig.node.json 的编译范围（include 只有它自己），
+ * 一旦 import 任何 src 下的模块，就会把源码拉进该 project 而触发 TS6307/TS2307，
+ * 使 CI 的 `vue-tsc -b` 直接失败。内联可保持两个编译边界完全隔离。
+ */
+type PublicProduct = {
+  id: number
+  name: string
+  description: string
+  price_cny_minor: number
+  original_price_cny_minor: number
+  sold_count: number
+  fulfillment_mode: string
+  spec_label: string
+  category: string
+  sort_order: number
+}
+
+type PublicCategory = {
+  slug: string
+  label: string
+  blurb: string
+  sort_order: number
+  enabled: boolean
+}
+
+const FULFILLMENT_LABELS: Record<string, { label: string; hint: string }> = {
+  session_topup: { label: '账号代充', hint: '需要你提供登录状态凭证，不涉及密码' },
+  account_delivery: { label: '成品号交付', hint: '交付独享账号，账号归你' },
+  rental: { label: '租号', hint: '按租期交付，到期账号不保留' },
+  manual: { label: '人工交付', hint: '下单后由客服人工处理' },
+}
+
+function fulfillmentLabel(mode: string): string {
+  return FULFILLMENT_LABELS[mode]?.label ?? FULFILLMENT_LABELS.manual.label
+}
+
+function fulfillmentHint(mode: string): string {
+  return FULFILLMENT_LABELS[mode]?.hint ?? FULFILLMENT_LABELS.manual.hint
+}
+
+function formatPrice(priceCnyMinor: number): string {
+  const yuan = priceCnyMinor / 100
+  return Number.isInteger(yuan) ? `¥${yuan}` : `¥${yuan.toFixed(2)}`
+}
+
+function productSlug(categorySlug: string, productId: number): string {
+  return `p/${categorySlug}-${productId}`
+}
+
+async function fetchPublicJson<T>(path: string): Promise<T | null> {
+  const base = process.env.VITE_DEV_PROXY_TARGET || 'https://api.3api.shop'
+  try {
+    const response = await fetch(`${base}${path}`, {
+      signal: AbortSignal.timeout(8000),
+      headers: { accept: 'application/json' },
+    })
+    if (!response.ok) return null
+    // 静态资源缺失会命中 SPA 回落拿到 200 + text/html，必须校验 content-type。
+    if (!(response.headers.get('content-type') || '').includes('application/json')) return null
+    const payload = (await response.json()) as { code?: number; data?: T }
+    if (payload.code !== 0 || !Array.isArray(payload.data)) return null
+    return payload.data
+  } catch {
+    return null
+  }
+}
+
+/** 拉取线上商品与类目；任一失败即降级（只生成落地页，不阻塞前端构建）。 */
+async function loadCatalog(): Promise<{
+  categories: (PublicCategory & { products: PublicProduct[] })[]
+  degraded: boolean
+}> {
+  const [categories, products] = await Promise.all([
+    fetchPublicJson<PublicCategory[]>('/api/v1/public/shop/categories'),
+    fetchPublicJson<PublicProduct[]>('/api/v1/public/shop/products'),
+  ])
+  if (!categories || !products) return { categories: [], degraded: true }
+
+  const buckets = new Map<string, PublicProduct[]>()
+  for (const product of products) {
+    const slug = product.category || 'other'
+    const bucket = buckets.get(slug)
+    if (bucket) bucket.push(product)
+    else buckets.set(slug, [product])
+  }
+  const enabled = categories.filter((category) => category.enabled !== false)
+  return {
+    categories: enabled.map((category) => ({
+      ...category,
+      products: (buckets.get(category.slug) || []).slice().sort((a, b) => a.sort_order - b.sort_order),
+    })),
+    degraded: false,
+  }
+}
 
 const siteUrl = 'https://3api.shop'
 
@@ -38,6 +126,10 @@ function resolveLastCommitDate(): string {
 }
 
 type SeoPage = (typeof seoPages)[keyof typeof seoPages]
+
+/** 类目页额外携带在售商品清单，用于渲染内链区块（JSON 定义的页面没有这个字段）。 */
+type CatalogItem = { path: string; label: string; price: string }
+type SeoPageWithCatalog = SeoPage & { catalogItems?: CatalogItem[] }
 
 // 顶部导航按产品线分组：API 开发者线 + ChatGPT 会员线（双线并行方案 A）。
 // 两类人群搜索意图不同，分组比平铺更容易让两类用户都找到入口。
@@ -69,7 +161,7 @@ function replaceTag(html: string, pattern: RegExp, replacement: string): string 
   return pattern.test(html) ? html.replace(pattern, replacement) : html.replace('</head>', `  ${replacement}\n</head>`)
 }
 
-function renderSeoBody(page: SeoPage): string {
+function renderSeoBody(page: SeoPageWithCatalog): string {
   const highlights = page.highlights.map((item) => `<article><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.text)}</p></article>`).join('')
   const sections = page.sections.map((section) => `<section><h2>${escapeHtml(section.title)}</h2><p>${escapeHtml(section.body)}</p></section>`).join('')
   const faqs = page.faqs.map((faq) => `<details><summary>${escapeHtml(faq.question)}</summary><p>${escapeHtml(faq.answer)}</p></details>`).join('')
@@ -100,7 +192,7 @@ function renderSeoBody(page: SeoPage): string {
 
 const snapshotStyle = `<style id="seo-snapshot-style">#seo-snapshot{font-family:system-ui,-apple-system,"PingFang SC",sans-serif;max-width:1120px;margin:auto;padding:24px;color:#171717}#seo-snapshot header{display:flex;justify-content:space-between;gap:24px;padding:12px 0;border-bottom:1px solid #ddd}#seo-snapshot nav{display:flex;gap:18px;flex-wrap:wrap}#seo-snapshot a{color:#b94300}#seo-snapshot main{padding:72px 0}#seo-snapshot .eyebrow{font-size:12px;color:#c84d0b}#seo-snapshot h1{font-size:clamp(40px,7vw,72px);line-height:1.1;max-width:900px}#seo-snapshot .summary{font-size:19px;line-height:1.7;max-width:780px}#seo-snapshot .cta{display:inline-block;margin:20px 0 50px;padding:13px 20px;background:#e85d11;color:white;text-decoration:none}.highlights{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#ccc}.highlights article{padding:24px;background:#fff}.content{margin-top:70px}.content section,.faq details{padding:24px 0;border-top:1px solid #ddd}.content p,.faq p,.related span,.final p{line-height:1.7;color:#555}.related{margin-top:70px;padding-top:24px;border-top:1px solid #ddd}.related a{display:block;margin:14px 0}.related strong{display:block;color:#171717}.related span{display:block}.items{margin-top:56px;padding:28px;background:#fff;border:1px solid #ddd}.items h2{margin:0 0 20px;font-size:26px}.items ul{list-style:none;margin:0;padding:0}.items li{display:flex;justify-content:space-between;gap:20px;padding:14px 0;border-top:1px solid #eee}.items li:first-child{border-top:0}.items span{color:#555;white-space:nowrap}.final{margin-top:70px;padding:40px;background:#e7ff64;border:1px solid #171717}.final h2{font-size:32px;line-height:1.2;margin:0 0 12px}.final .cta{margin-bottom:0}@media(max-width:700px){#seo-snapshot header{display:block}#seo-snapshot nav{margin-top:16px}.highlights{grid-template-columns:1fr}.final{padding:24px}}</style>`
 
-function renderStructuredData(page: SeoPage | null): string {
+function renderStructuredData(page: SeoPageWithCatalog | null): string {
   const organization = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
@@ -154,7 +246,7 @@ function renderStructuredData(page: SeoPage | null): string {
 
 const OG_IMAGE = new URL('/og-home.png', siteUrl).toString()
 
-function withSeoMetadata(html: string, page: SeoPage | null): string {
+function withSeoMetadata(html: string, page: SeoPageWithCatalog | null): string {
   // 首页（page 为 null）不再用硬编码默认值覆盖 meta：title / description / canonical
   // 以 index.html 源文件为准（跟随销售业务），改源文件即生效，避免「改了不生效」。
   // 专题落地页（page 非空）仍由 seo-pages.json 提供独立 meta。
@@ -192,7 +284,7 @@ function withSeoMetadata(html: string, page: SeoPage | null): string {
   return output
 }
 
-function withSeoSnapshot(html: string, page: SeoPage): string {
+function withSeoSnapshot(html: string, page: SeoPageWithCatalog): string {
   let output = withSeoMetadata(html, page)
   output = output.replace('</head>', `${snapshotStyle}</head>`)
   return output.replace('<div id="app"></div>', `<div id="app">${renderSeoBody(page)}</div>`)
@@ -215,17 +307,17 @@ function catalogSeoPage(input: {
   sections: { title: string; body: string }[]
   faqs: { question: string; answer: string }[]
   /** 类目页用：内链到在售商品页 */
-  catalogItems?: { path: string; label: string; price: string }[]
-}): SeoPage {
+  catalogItems?: CatalogItem[]
+}): SeoPageWithCatalog {
   return {
     ...input,
     audience: 'consumer',
     secondaryPath: input.secondaryPath,
-  } as SeoPage
+  }
 }
 
 /** 类目页：把该类目下全部在售 SKU 列出，价格实时来自公开接口。 */
-function buildCategoryPage(category: CatalogCategory, categoryPath: string): SeoPage {
+function buildCategoryPage(category: PublicCategory & { products: PublicProduct[] }, categoryPath: string): SeoPageWithCatalog {
   const products = category.products
   const priceMin = Math.min(...products.map((p) => p.price_cny_minor))
   const priceMax = Math.max(...products.map((p) => p.price_cny_minor))
@@ -301,10 +393,10 @@ function buildCategoryPage(category: CatalogCategory, categoryPath: string): Seo
 
 /** 商品详情页：价格、交付方式与质保说明结构化，落地「购买 X」类长尾词。 */
 function buildProductPage(
-  category: CatalogCategory,
+  category: PublicCategory & { products: PublicProduct[] },
   product: PublicProduct,
   productPath: string,
-): SeoPage {
+): SeoPageWithCatalog {
   const price = formatPrice(product.price_cny_minor)
   const original = product.original_price_cny_minor > product.price_cny_minor
     ? formatPrice(product.original_price_cny_minor)
