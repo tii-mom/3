@@ -51,4 +51,46 @@ for (const page of seoPageSlugs) {
   assert(sitemapXml.includes(`https://3api.shop/${page}`), `sitemap.xml must include ${page}.`)
 }
 
-console.log('Built SEO files check passed: clean homepage shell, crawlable topic snapshots, 3API public brand.')
+// 目标词必须落在标题里，否则该页拿不到这个词的搜索权重。
+const TARGET_KEYWORDS = {
+  '/chatgpt-recharge': ['gpt充值', 'chatgpt代充'],
+  '/chatgpt-for-students': ['大学生使用gpt'],
+  '/chatgpt-tutorial': ['如何使用gpt'],
+  '/gpt-in-china': ['中国大陆如何使用gpt'],
+}
+
+// 用户实际会在「GPT」和「ChatGPT」之间切换书写，标题含其一即视为覆盖该词。
+const normalize = (value) => value.toLowerCase().replace(/\s+/g, '')
+
+for (const [path, keywords] of Object.entries(TARGET_KEYWORDS)) {
+  const page = Object.values(seoPagesConfig).find((item) => item.path === path)
+  assert(page, `Target keyword page ${path} must exist in seo-pages.json.`)
+  const html = await readDistFile(`${path.slice(1)}.html`)
+  const title = html.match(/<title>([^<]*)<\/title>/)?.[1] ?? ''
+  for (const keyword of keywords) {
+    const variants = [keyword, keyword.replace(/chatgpt/g, 'gpt')]
+    const hit = variants.some((variant) => normalize(title).includes(normalize(variant)))
+    assert(
+      hit,
+      `${path} title must contain target keyword "${keyword}" (current title: ${title}).`
+    )
+  }
+}
+
+// 每页都要声明关键词，用于内容组织与内链锚文本（不进 meta，Google 已弃用该字段）。
+for (const [key, page] of Object.entries(seoPagesConfig)) {
+  assert(Array.isArray(page.keywords) && page.keywords.length >= 4, `${key} must declare at least 4 keywords.`)
+  assert(typeof page.audience === 'string', `${key} must declare an audience ("api" or "consumer").`)
+}
+
+// 叙事一致性：全站同时做ChatGPT 会员线与 API 开发者线，任何页面都不得再声称
+// 「不销售或不代购 ChatGPT Plus」——那与首页的代充业务直接矛盾，且属虚假陈述。
+for (const [key, page] of Object.entries(seoPagesConfig)) {
+  const blob = JSON.stringify(page)
+  assert(
+    !/不销售或代购\s*ChatGPT\s*Plus/i.test(blob),
+    `${key} must not claim "不销售或代购 ChatGPT Plus" — the site does sell memberships via the consumer line.`
+  )
+}
+
+console.log('Built SEO files check passed: clean homepage shell, crawlable topic snapshots, 3API public brand.');

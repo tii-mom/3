@@ -5,14 +5,43 @@ import { getSeoPage } from '@/utils/seo'
 
 const route = useRoute()
 const page = computed(() => getSeoPage(route.meta.seoKey))
+
+// 双线并行（方案 A）：API 开发者线 + ChatGPT 会员线。
+// 两类人群搜索意图不同，导航与内链都必须同时覆盖，否则新页面之间无法互导权重。
+const primaryNav = [
+  { to: '/chatgpt-recharge', label: 'GPT 充值' },
+  { to: '/chatgpt-account', label: '成品号' },
+  { to: '/chatgpt-for-students', label: '学生党' },
+  { to: '/chatgpt-tutorial', label: '使用教程' },
+  { to: '/api-relay', label: 'API 中转站' },
+  { to: '/claude-code-api', label: 'Claude Code' },
+  { to: '/openai-api', label: 'OpenAI API' },
+  { to: '/token-guide', label: 'Token 指南' },
+]
+
 const relatedLinks = computed(() => [
+  { to: '/chatgpt-recharge', label: 'ChatGPT 充值代充', text: '1-3 分钟到账，不索要账号密码' },
+  { to: '/chatgpt-account', label: 'ChatGPT 成品号', text: '独享账号交付，拿到手就能用' },
+  { to: '/chatgpt-rental', label: 'ChatGPT 租号', text: '短期使用，按租期付费' },
+  { to: '/chatgpt-for-students', label: '大学生使用 ChatGPT', text: '论文辅助边界与预算选择' },
+  { to: '/chatgpt-tutorial', label: 'ChatGPT 使用教程', text: '注册、界面与提示词写法' },
+  { to: '/gpt-in-china', label: '中国大陆如何用 ChatGPT', text: '地区可用性说明与合规方案' },
+  { to: '/api-relay', label: 'AI API 中转站', text: '多模型统一接入与按量计费' },
   { to: '/claude-code-api', label: 'Claude Code 国内使用', text: 'API Key、Base URL 与模型配置要点' },
   { to: '/codex-api', label: 'Codex API 配置', text: 'AI 编程客户端接入与用量追踪' },
-  { to: '/cursor-api-key', label: 'Cursor API Key', text: 'Cursor 接入 Claude 和 OpenAI 兼容模型' },
+  { to: '/cursor-api-key', label: 'Cursor API Key', text: 'Cursor 接入兼容模型' },
   { to: '/api-base-url', label: 'Base URL 怎么填', text: '接口地址、密钥和模型名称的区别' },
-  { to: '/openai-api-domestic-payment', label: 'OpenAI API 国内接入', text: '充值、订阅和 API 调用的差异' },
   { to: '/token-guide', label: 'Token 计费指南', text: '输入、输出和缓存 Token 成本控制' },
-].filter((link) => link.to !== route.path).slice(0, 4))
+].filter((link) => link.to !== route.path).slice(0, 6))
+
+// 会员线页面的主 CTA 指向首页套餐区，API 线指向注册页。
+const primaryHref = computed(() => page.value?.primaryPath || '/register')
+const isConsumer = computed(() => page.value?.audience === 'consumer')
+const finalTitle = computed(() => (isConsumer.value ? '选一个方式，把会员开通' : '用一个密钥开始调用'))
+const finalBody = computed(() => (isConsumer.value
+  ? '代充、成品号与租号三种方式，支付宝支付，支付后 1-3 分钟到账。'
+  : '注册后查看实时可用模型、分组价格和完整接入参数。'))
+const finalHref = computed(() => (isConsumer.value ? primaryHref.value : '/register'))
 </script>
 
 <template>
@@ -23,12 +52,7 @@ const relatedLinks = computed(() => [
         <span>3API</span>
       </router-link>
       <nav class="seo-nav" aria-label="主要导航">
-        <router-link to="/api-relay">API 中转站</router-link>
-        <router-link to="/claude-code-api">Claude Code</router-link>
-        <router-link to="/openai-api">OpenAI API</router-link>
-        <router-link to="/codex-api">Codex</router-link>
-        <router-link to="/cursor-api-key">Cursor</router-link>
-        <router-link to="/token-guide">Token 指南</router-link>
+        <router-link v-for="item in primaryNav" :key="item.to" :to="item.to">{{ item.label }}</router-link>
       </nav>
       <router-link to="/login" class="seo-login">登录</router-link>
     </header>
@@ -40,16 +64,25 @@ const relatedLinks = computed(() => [
           <h1>{{ page.heading }}</h1>
           <p class="seo-summary">{{ page.summary }}</p>
           <div class="seo-actions">
-            <router-link to="/register" class="seo-primary">{{ page.primaryCta }}</router-link>
+            <router-link :to="primaryHref" class="seo-primary">{{ page.primaryCta }}</router-link>
             <router-link :to="page.secondaryPath" class="seo-secondary">{{ page.secondaryCta }}</router-link>
           </div>
         </div>
-        <div class="seo-console" aria-label="3API API 路由示意">
-          <div class="seo-console-head"><span>3API ROUTING</span><strong>AVAILABLE</strong></div>
-          <div class="seo-console-row"><span>OpenAI</span><code>ready</code></div>
-          <div class="seo-console-row"><span>Claude</span><code>ready</code></div>
-          <div class="seo-console-row"><span>Gemini</span><code>ready</code></div>
-          <div class="seo-console-foot"><span>计量</span><strong>Token 明细</strong></div>
+        <div class="seo-console" :aria-label="isConsumer ? '3API 会员交付方式' : '3API API 路由示意'">
+          <template v-if="isConsumer">
+            <div class="seo-console-head"><span>3API MEMBERSHIP</span><strong>AVAILABLE</strong></div>
+            <div class="seo-console-row"><span>代充值</span><code>1-3 分钟</code></div>
+            <div class="seo-console-row"><span>成品号</span><code>独享交付</code></div>
+            <div class="seo-console-row"><span>租号</span><code>按租期</code></div>
+            <div class="seo-console-foot"><span>支付</span><strong>支付宝</strong></div>
+          </template>
+          <template v-else>
+            <div class="seo-console-head"><span>3API ROUTING</span><strong>AVAILABLE</strong></div>
+            <div class="seo-console-row"><span>OpenAI</span><code>ready</code></div>
+            <div class="seo-console-row"><span>Claude</span><code>ready</code></div>
+            <div class="seo-console-row"><span>Gemini</span><code>ready</code></div>
+            <div class="seo-console-foot"><span>计量</span><strong>Token 明细</strong></div>
+          </template>
         </div>
       </section>
 
@@ -86,7 +119,7 @@ const relatedLinks = computed(() => [
       <section class="seo-related">
         <div>
           <p class="seo-eyebrow">RELATED GUIDES</p>
-          <h2>相关接入指南</h2>
+          <h2>相关指南</h2>
         </div>
         <div class="seo-related-grid">
           <router-link v-for="link in relatedLinks" :key="link.to" :to="link.to">
@@ -98,19 +131,20 @@ const relatedLinks = computed(() => [
 
       <section class="seo-final">
         <div>
-          <p class="seo-eyebrow">START BUILDING</p>
-          <h2>用一个密钥开始调用</h2>
-          <p>注册后查看实时可用模型、分组价格和完整接入参数。</p>
+          <p class="seo-eyebrow">{{ isConsumer ? 'GET STARTED' : 'START BUILDING' }}</p>
+          <h2>{{ finalTitle }}</h2>
+          <p>{{ finalBody }}</p>
         </div>
-        <router-link to="/register" class="seo-primary">注册 3API</router-link>
+        <router-link :to="finalHref" class="seo-primary">{{ isConsumer ? '查看套餐' : '注册 3API' }}</router-link>
       </section>
     </main>
 
     <footer class="seo-footer">
       <span>© 2026 3API</span>
-      <span>独立第三方 AI API 接入平台</span>
-      <router-link to="/claude-code-api">Claude Code 国内使用</router-link>
-      <router-link to="/chatgpt-plus-vs-api">Plus 与 API 的区别</router-link>
+      <span>{{ isConsumer ? '独立第三方 ChatGPT 会员与 AI API 服务平台' : '独立第三方 AI API 接入平台' }}</span>
+      <router-link to="/chatgpt-recharge">ChatGPT 充值</router-link>
+      <router-link to="/chatgpt-for-students">大学生使用 ChatGPT</router-link>
+      <router-link to="/api-relay">API 中转站</router-link>
     </footer>
   </div>
 </template>

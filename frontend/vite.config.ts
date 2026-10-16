@@ -3,28 +3,56 @@ import vue from '@vitejs/plugin-vue'
 import checker from 'vite-plugin-checker'
 import { resolve } from 'path'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { execSync } from 'node:child_process'
 import seoPages from './src/content/seo-pages.json'
 import homeFaq from './src/content/home-faq.json'
 
 const siteUrl = 'https://3api.shop'
 
+/**
+ * 取内容最后一次真实提交日期（YYYY-MM-DD），供 sitemap 的 lastmod 使用。
+ * 拿不到 git 历史（浅克隆 / CI 容器无 .git）时回退到构建当天。
+ */
+function resolveLastCommitDate(): string {
+  try {
+    const committed = execSync('git log -1 --format=%cs', {
+      cwd: resolve(__dirname, '..'),
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString()
+      .trim()
+    if (/^\d{4}-\d{2}-\d{2}$/.test(committed)) return committed
+  } catch {
+    // 无 git 环境，继续走回退分支
+  }
+  return new Date().toISOString().slice(0, 10)
+}
+
 type SeoPage = (typeof seoPages)[keyof typeof seoPages]
 
+// 顶部导航按产品线分组：API 开发者线 + ChatGPT 会员线（双线并行方案 A）。
+// 两类人群搜索意图不同，分组比平铺更容易让两类用户都找到入口。
 const publicSeoNav = [
+  { path: '/chatgpt-recharge', label: 'GPT 充值' },
+  { path: '/chatgpt-for-students', label: '学生党' },
+  { path: '/chatgpt-tutorial', label: '使用教程' },
   { path: '/api-relay', label: 'API 中转站' },
   { path: '/claude-code-api', label: 'Claude Code' },
   { path: '/openai-api', label: 'OpenAI API' },
-  { path: '/codex-api', label: 'Codex API' },
-  { path: '/cursor-api-key', label: 'Cursor' },
   { path: '/token-guide', label: 'Token 指南' },
 ]
 
 const publicSeoRelatedLinks = [
+  { path: '/chatgpt-recharge', label: 'ChatGPT 充值代充', text: '1-3 分钟到账，不索要账号密码' },
+  { path: '/chatgpt-account', label: 'ChatGPT 成品号', text: '独享账号交付，拿到手就能用' },
+  { path: '/chatgpt-for-students', label: '大学生使用 ChatGPT', text: '论文辅助边界与预算选择' },
+  { path: '/chatgpt-tutorial', label: 'ChatGPT 使用教程', text: '注册、界面与提示词写法' },
+  { path: '/gpt-in-china', label: '中国大陆如何用 ChatGPT', text: '地区可用性说明与合规方案' },
+  { path: '/api-relay', label: 'AI API 中转站', text: '多模型统一接入与按量计费' },
   { path: '/claude-code-api', label: 'Claude Code 国内使用', text: 'API Key、Base URL 与模型配置要点' },
   { path: '/codex-api', label: 'Codex API 配置', text: 'AI 编程客户端接入与用量追踪' },
   { path: '/cursor-api-key', label: 'Cursor API Key', text: 'Cursor 接入 Claude 和 OpenAI 兼容模型' },
   { path: '/api-base-url', label: 'Base URL 怎么填', text: '接口地址、密钥和模型名称的区别' },
-  { path: '/openai-api-domestic-payment', label: 'OpenAI API 国内接入', text: '充值、订阅和 API 调用的差异' },
   { path: '/token-guide', label: 'Token 计费指南', text: '输入、输出和缓存 Token 成本控制' },
 ]
 
@@ -39,13 +67,25 @@ function renderSeoBody(page: SeoPage): string {
   const nav = publicSeoNav.map((item) => `<a href="${item.path}">${escapeHtml(item.label)}</a>`).join('')
   const related = publicSeoRelatedLinks
     .filter((item) => item.path !== page.path)
-    .slice(0, 4)
+    .slice(0, 6)
     .map((item) => `<a href="${item.path}"><strong>${escapeHtml(item.label)}</strong><span>${escapeHtml(item.text)}</span></a>`)
     .join('')
-  return `<div id="seo-snapshot"><header><a href="/">3API</a><nav>${nav}</nav></header><main><p class="eyebrow">${escapeHtml(page.eyebrow)}</p><h1>${escapeHtml(page.heading)}</h1><p class="summary">${escapeHtml(page.summary)}</p><a class="cta" href="/register">${escapeHtml(page.primaryCta)}</a><div class="highlights">${highlights}</div><div class="content">${sections}</div><section class="faq"><h2>常见问题</h2>${faqs}</section><section class="related"><h2>相关接入指南</h2>${related}</section></main><footer>3API · 独立第三方 AI API 接入平台</footer></div>`
+  // 消费者线页面的主CTA 指向首页套餐锚点；API 线指向注册页。
+  const primaryHref = page.primaryPath || '/register'
+  // 底部CTA 与页脚按产品线切换，避免会员页出现"用一个密钥开始调用"这类错配文案。
+  const finalTitle = page.audience === 'consumer' ? '选一个方式，把会员开通' : '用一个密钥开始调用'
+  const finalBody = page.audience === 'consumer'
+    ? '代充、成品号与租号三种方式，支付宝支付，支付后 1-3 分钟到账。'
+    : '注册后查看实时可用模型、分组价格和完整接入参数。'
+  const finalCta = page.audience === 'consumer' ? '查看套餐' : '注册 3API'
+  const finalHref = page.audience === 'consumer' ? primaryHref : '/register'
+  const footerNote = page.audience === 'consumer'
+    ? '独立第三方 ChatGPT 会员与 AI API 服务平台'
+    : '独立第三方 AI API 接入平台'
+  return `<div id="seo-snapshot"><header><a href="/">3API</a><nav>${nav}</nav></header><main><p class="eyebrow">${escapeHtml(page.eyebrow)}</p><h1>${escapeHtml(page.heading)}</h1><p class="summary">${escapeHtml(page.summary)}</p><a class="cta" href="${primaryHref}">${escapeHtml(page.primaryCta)}</a><div class="highlights">${highlights}</div><div class="content">${sections}</div><section class="faq"><h2>常见问题</h2>${faqs}</section><section class="final"><h2>${escapeHtml(finalTitle)}</h2><p>${escapeHtml(finalBody)}</p><a class="cta" href="${finalHref}">${escapeHtml(finalCta)}</a></section><section class="related"><h2>相关指南</h2>${related}</section></main><footer>3API · ${escapeHtml(footerNote)}</footer></div>`
 }
 
-const snapshotStyle = `<style id="seo-snapshot-style">#seo-snapshot{font-family:system-ui,-apple-system,"PingFang SC",sans-serif;max-width:1120px;margin:auto;padding:24px;color:#171717}#seo-snapshot header{display:flex;justify-content:space-between;gap:24px;padding:12px 0;border-bottom:1px solid #ddd}#seo-snapshot nav{display:flex;gap:18px;flex-wrap:wrap}#seo-snapshot a{color:#b94300}#seo-snapshot main{padding:72px 0}#seo-snapshot .eyebrow{font-size:12px;color:#c84d0b}#seo-snapshot h1{font-size:clamp(40px,7vw,72px);line-height:1.1;max-width:900px}#seo-snapshot .summary{font-size:19px;line-height:1.7;max-width:780px}#seo-snapshot .cta{display:inline-block;margin:20px 0 50px;padding:13px 20px;background:#e85d11;color:white;text-decoration:none}.highlights{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#ccc}.highlights article{padding:24px;background:#fff}.content{margin-top:70px}.content section,.faq details{padding:24px 0;border-top:1px solid #ddd}.content p,.faq p,.related span{line-height:1.7;color:#555}.related{margin-top:70px;padding-top:24px;border-top:1px solid #ddd}.related a{display:block;margin:14px 0}.related strong{display:block;color:#171717}.related span{display:block}@media(max-width:700px){#seo-snapshot header{display:block}#seo-snapshot nav{margin-top:16px}.highlights{grid-template-columns:1fr}}</style>`
+const snapshotStyle = `<style id="seo-snapshot-style">#seo-snapshot{font-family:system-ui,-apple-system,"PingFang SC",sans-serif;max-width:1120px;margin:auto;padding:24px;color:#171717}#seo-snapshot header{display:flex;justify-content:space-between;gap:24px;padding:12px 0;border-bottom:1px solid #ddd}#seo-snapshot nav{display:flex;gap:18px;flex-wrap:wrap}#seo-snapshot a{color:#b94300}#seo-snapshot main{padding:72px 0}#seo-snapshot .eyebrow{font-size:12px;color:#c84d0b}#seo-snapshot h1{font-size:clamp(40px,7vw,72px);line-height:1.1;max-width:900px}#seo-snapshot .summary{font-size:19px;line-height:1.7;max-width:780px}#seo-snapshot .cta{display:inline-block;margin:20px 0 50px;padding:13px 20px;background:#e85d11;color:white;text-decoration:none}.highlights{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#ccc}.highlights article{padding:24px;background:#fff}.content{margin-top:70px}.content section,.faq details{padding:24px 0;border-top:1px solid #ddd}.content p,.faq p,.related span,.final p{line-height:1.7;color:#555}.related{margin-top:70px;padding-top:24px;border-top:1px solid #ddd}.related a{display:block;margin:14px 0}.related strong{display:block;color:#171717}.related span{display:block}.final{margin-top:70px;padding:40px;background:#e7ff64;border:1px solid #171717}.final h2{font-size:32px;line-height:1.2;margin:0 0 12px}.final .cta{margin-bottom:0}@media(max-width:700px){#seo-snapshot header{display:block}#seo-snapshot nav{margin-top:16px}.highlights{grid-template-columns:1fr}.final{padding:24px}}</style>`
 
 function renderStructuredData(page: SeoPage | null): string {
   const organization = {
@@ -161,9 +201,14 @@ function generateSeoFiles(): Plugin {
       Object.values(seoPages).forEach((page) => {
         writeFileSync(resolve(outDir, `${page.path.slice(1)}.html`), withSeoSnapshot(baseHtml, page))
       })
+      // lastmod 反映内容真实更新时间，而非每次构建的当天日期。
+      // 全部页面共用 build 当天作为 lastmod 会让 Google 认为全站在持续变动，
+      // 反而降低对 lastmod 的信任度（Google 会交叉验证内容是否真的变了）。
+      // 消费者线落地页是本轮新增内容，用 git 最后提交时间更接近真实；
+      // 查不到提交历史时回退到构建日期。
+      const lastCommitDate = resolveLastCommitDate()
       const urls = ['/', ...Object.values(seoPages).map((page) => page.path)]
-      const today = new Date().toISOString().slice(0, 10)
-      const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((path) => `  <url><loc>${new URL(path, siteUrl)}</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>${path === '/' ? '1.0' : '0.8'}</priority></url>`).join('\n')}\n</urlset>\n`
+      const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((path) => `  <url><loc>${new URL(path, siteUrl)}</loc><lastmod>${lastCommitDate}</lastmod><changefreq>weekly</changefreq><priority>${path === '/' ? '1.0' : (path.startsWith('/chatgpt-') || path === '/gpt-in-china' ? '0.9' : '0.8')}</priority></url>`).join('\n')}\n</urlset>\n`
       writeFileSync(resolve(outDir, 'sitemap.xml'), sitemap)
       writeFileSync(resolve(outDir, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /console\nDisallow: /dashboard\nDisallow: /keys\nDisallow: /usage\nDisallow: /profile\nDisallow: /login\nDisallow: /register\nDisallow: /purchase\nDisallow: /shop\nDisallow: /orders\nDisallow: /payment\nSitemap: ${siteUrl}/sitemap.xml\n`)
     },

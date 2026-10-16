@@ -2,288 +2,1333 @@
   "api-relay": {
     "path": "/api-relay",
     "title": "AI API 中转站 - 多模型统一接入与按量计费 | 3API",
-    "description": "3API 为国内开发者提供 OpenAI、Claude、Gemini 等 AI 模型的统一 API 接入，适合 Claude Code、Codex、Cursor、Agent 和应用开发场景。",
+    "description": "3API 开发者线提供 OpenAI、Claude、Gemini 等 AI 模型的统一 API 接入，适合 Claude Code、Codex、Cursor、Agent 和应用开发场景，按Token 计费。",
+    "keywords": [
+      "ai api 中转站",
+      "api 中转",
+      "openai api 中转",
+      "claude api 中转",
+      "国内 api 接入"
+    ],
+    "audience": "api",
     "eyebrow": "AI API GATEWAY",
     "heading": "一个 API 中转站，统一接入主流 AI 模型",
     "summary": "不必分别维护多套接口和账单。使用一个 API Key 接入后台已开通的模型，适配 Claude Code、Codex、Cursor 和 OpenAI 兼容 SDK，并在同一控制台查看请求、Token 和费用。",
     "primaryCta": "开始接入",
+    "primaryPath": "/register",
     "secondaryCta": "了解 Token 计费",
     "secondaryPath": "/token-guide",
     "highlights": [
-      { "title": "统一兼容接口", "text": "使用熟悉的 OpenAI 兼容调用方式，降低已有应用的迁移成本。" },
-      { "title": "智能路由", "text": "通过多上游调度、会话保持和失败切换提升持续调用体验。" },
-      { "title": "用量透明", "text": "按请求查看模型、输入 Token、输出 Token 与实际费用。" }
+      {
+        "title": "统一兼容接口",
+        "text": "使用熟悉的 OpenAI 兼容调用方式，降低已有应用的迁移成本。"
+      },
+      {
+        "title": "智能路由",
+        "text": "通过多上游调度、会话保持和失败切换提升持续调用体验。"
+      },
+      {
+        "title": "用量透明",
+        "text": "按请求查看模型、输入 Token、输出 Token 与实际费用。"
+      }
     ],
     "sections": [
-      { "title": "API 中转站适合谁", "body": "适合需要在应用、Agent、IDE、Claude Code、Codex、Cursor 或自动化流程中调用多个 AI 模型的个人开发者与团队。3API 提供的是 API 接入服务，不是 ChatGPT Plus 订阅或代购服务。" },
-      { "title": "如何判断服务是否可靠", "body": "重点检查模型来源说明、接口兼容性、计费明细、状态监控、故障处理和售后渠道。不要只用单次回答风格判断模型，更应结合模型标识、能力测试和长期调用记录。" },
-      { "title": "从现有项目迁移", "body": "通常只需替换 Base URL 和 API Key，并根据可用模型调整 model 参数。生产项目应先在测试环境验证流式输出、工具调用、超时和重试策略。配置细节可继续阅读 Base URL 和 Claude Code 指南。" }
+      {
+        "title": "3API 的两条产品线，先看你要哪一条",
+        "body": "3API 同时提供两条彼此独立的产品线：面向个人用户的 ChatGPT 会员服务（代充、成品号、租号），面向开发者的 AI API 接入服务（API Key、Base URL、Token 计费）。本页属于后者。如果你只是想给自己的 ChatGPT 账号开通 Plus 或 Pro，请前往 ChatGPT 充值页；如果要在代码、IDE 或 Agent 里调用模型，才需要本页的 API 接入方案。两条线独立计费、独立交付，你可以只使用其中一条。"
+      },
+      {
+        "title": "API 中转站适合谁",
+        "body": "适合需要在应用、Agent、IDE、Claude Code、Codex、Cursor 或自动化流程中调用多个 AI 模型的个人开发者与团队。判断标准很简单：如果你需要把模型接入自己写的程序或工具，就属于这条线；如果你只是想在自己的 ChatGPT 对话框里聊天，则不需要 API。"
+      },
+      {
+        "title": "如何判断服务是否可靠",
+        "body": "重点检查模型来源说明、接口兼容性、计费明细、状态监控、故障处理和售后渠道。不要只用单次回答风格判断模型，更应结合模型标识、能力测试和长期调用记录。可靠的网关会明确说明上游来源，而不是用「满血」这类模糊词代替证据。"
+      },
+      {
+        "title": "从现有项目迁移",
+        "body": "通常只需替换 Base URL 和 API Key，并根据可用模型调整 model 参数。生产项目应先在测试环境验证流式输出、工具调用、超时和重试策略。迁移前建议先在小流量下跑通全链路，确认无异常后再切换生产配置。配置细节可继续阅读 Base URL 和 Claude Code 指南。"
+      },
+      {
+        "title": "按量计费意味着什么",
+        "body": "API 不收月费，成本完全取决于你实际调用的模型、输入输出 Token 数量和调用频率。这意味着：闲置不调用几乎不产生费用，但长上下文任务和高频调用会明显推高账单。多数团队会用独立密钥加额度上限来避免意外消耗。"
+      }
     ],
     "faqs": [
-      { "question": "3API 是 ChatGPT Plus 代购吗？", "answer": "不是。3API 提供面向开发者的 API 接入和用量管理服务，不销售或代购 ChatGPT Plus。" },
-      { "question": "是否支持按 Token 统计？", "answer": "支持。控制台可按模型查看输入、输出及缓存相关 Token，用量与价格以实际开通分组为准。" },
-      { "question": "可以接入现有 OpenAI SDK 吗？", "answer": "兼容 OpenAI 接口的模型通常可以通过修改 Base URL 与 API Key 接入，具体端点和模型以文档为准。" },
-      { "question": "Claude Code、Codex 和 Cursor 都能用吗？", "answer": "支持自定义接口地址的客户端通常可以接入，但不同客户端对模型列表、流式输出和工具调用的支持不同，建议分别验证。" }
+      {
+        "question": "3API 是 ChatGPT Plus 代购吗？",
+        "answer": "这是两条不同的产品线。3API 的ChatGPT 会员线提供代充、成品号与租号；本页介绍的API 中转站属于开发者线，用于程序化调用并按 Token 计费。你可以只使用其中一条。"
+      },
+      {
+        "question": "是否支持按 Token 统计？",
+        "answer": "支持。控制台可按模型查看输入、输出及缓存相关 Token，用量与价格以实际开通分组为准。"
+      },
+      {
+        "question": "可以接入现有 OpenAI SDK 吗？",
+        "answer": "兼容 OpenAI 接口的模型通常可以通过修改 Base URL 与 API Key 接入，具体端点和模型以文档为准。"
+      },
+      {
+        "question": "Claude Code、Codex 和 Cursor 都能用吗？",
+        "answer": "支持自定义接口地址的客户端通常可以接入，但不同客户端对模型列表、流式输出和工具调用的支持不同，建议分别验证。"
+      },
+      {
+        "question": "API 接入和买 ChatGPT Plus 是一回事吗？",
+        "answer": "不是。Plus 是订阅产品，用于在 ChatGPT 产品内使用；API 是程序化调用服务，按实际用量计费。两者额度通常不互通。如果你只是想开通 Plus，请看 ChatGPT 充值页。"
+      },
+      {
+        "question": "API 中转站什么时候不需要用？",
+        "answer": "如果你的需求只是个人对话、写文案或翻译，直接使用 ChatGPT 产品更简单，不需要接入 API。API 线是为需要把模型嵌入程序、IDE、机器人或自动化流程的场景准备的。"
+      }
     ]
   },
   "openai-api": {
     "path": "/openai-api",
     "title": "OpenAI API 接入 - 官方账号资源与统一计费 | 3API",
-    "description": "通过 3API 接入基于 OpenAI 官方账号资源提供的模型能力，支持 OpenAI 兼容接口、流式响应、Token 统计、国内开发者 API Key 管理和统一计费。",
+    "description": "3API 开发者线：通过统一接口调用 OpenAI 模型，支持 OpenAI 兼容接口、流式响应、Token 统计、API Key 管理和统一计费，适合国内开发者。",
+    "keywords": [
+      "openai api",
+      "openai api 接入",
+      "openai api 国内",
+      "openai 兼容接口",
+      "openai api key"
+    ],
+    "audience": "api",
     "eyebrow": "OPENAI API",
     "heading": "面向开发者的 OpenAI API 接入",
     "summary": "通过统一接口调用后台实际开放的 OpenAI 模型。上游使用官方账号资源，3API 负责鉴权、调度、计量和转发；3API 本身并非 OpenAI 官方网站。",
     "primaryCta": "创建 API Key",
+    "primaryPath": "/register",
     "secondaryCta": "国内接入避坑",
     "secondaryPath": "/openai-api-domestic-payment",
     "highlights": [
-      { "title": "官方账号资源", "text": "上游账号来自官方服务，页面同时明确第三方接入平台身份。" },
-      { "title": "OpenAI 兼容", "text": "降低 SDK、Agent 和已有应用的接口迁移成本。" },
-      { "title": "统一管理", "text": "集中管理 API Key、额度、模型权限与请求记录。" }
+      {
+        "title": "官方账号资源",
+        "text": "上游账号来自官方服务，页面同时明确第三方接入平台身份。"
+      },
+      {
+        "title": "OpenAI 兼容",
+        "text": "降低 SDK、Agent 和已有应用的接口迁移成本。"
+      },
+      {
+        "title": "统一管理",
+        "text": "集中管理 API Key、额度、模型权限与请求记录。"
+      }
     ],
     "sections": [
-      { "title": "官方资源与第三方平台的区别", "body": "官方账号资源说明上游服务来源，不代表 3API 是 OpenAI 或获得其品牌背书。3API 是独立的第三方 API 网关与计费服务商。" },
-      { "title": "适合的调用场景", "body": "可用于代码助手、内容处理、结构化输出、工具调用和 Agent 工作流。实际可用模型及功能以控制台为准。" },
-      { "title": "生产接入建议", "body": "为不同环境创建独立密钥，设置额度上限，妥善处理超时、限流和失败重试，并避免把 API Key 写入前端代码或公开仓库。国内用户还应分清 API 接入、官方充值和 ChatGPT Plus 订阅的区别。" }
+      {
+        "title": "先确认你要的是 API 还是 Plus",
+        "body": "很多人搜索 OpenAI API，实际想要的是开通 ChatGPT Plus。这两者完全不同：Plus 是订阅产品，用于在 ChatGPT 产品内对话；API 是给程序调用的接口服务，按 Token 计费。如果你要的是会员开通，请看 ChatGPT 充值页；只有需要把模型接入代码、IDE 或自动化流程时，才需要 API Key。"
+      },
+      {
+        "title": "官方资源与第三方平台的区别",
+        "body": "官方账号资源说明上游服务来源，不代表 3API 是 OpenAI 或获得其品牌背书。3API 是独立的第三方 API 网关与计费服务商。你可以把它理解为一个统一入口：背后是官方服务，3API 负责鉴权、调度、计量和转发，并把用量透明地记在你自己的账号下。"
+      },
+      {
+        "title": "适合的调用场景",
+        "body": "可用于代码助手、内容处理、结构化输出、工具调用和 Agent 工作流。实际可用模型及功能以控制台为准。选择模型时不必追求最新最贵，先用匹配任务复杂度的型号跑通链路，再按实际效果决定是否升级。"
+      },
+      {
+        "title": "生产接入建议",
+        "body": "为不同环境创建独立密钥，设置额度上限，妥善处理超时、限流和失败重试，并避免把 API Key 写入前端代码或公开仓库。国内用户还应分清 API 接入、官方充值和 ChatGPT Plus 订阅的区别，避免买错。"
+      },
+      {
+        "title": "迁移到统一接口要改什么",
+        "body": "对大多数 OpenAI 兼容场景，只需要替换 Base URL 和 API Key 两处配置，模型名称按平台实际可用列表调整。改完后先用一个小请求验证连通性，再逐步放量。生产项目建议先在测试环境验证流式输出、工具调用、超时和重试策略。"
+      }
     ],
     "faqs": [
-      { "question": "3API 是 OpenAI 官方官网吗？", "answer": "不是。3API 是独立第三方 API 接入平台，上游使用官方账号资源。" },
-      { "question": "OpenAI API 和 ChatGPT Plus 是一回事吗？", "answer": "不是。API 通常按实际调用量计费，ChatGPT Plus 是 ChatGPT 产品的订阅方案。" },
-      { "question": "支持哪些 OpenAI 模型？", "answer": "模型会随上游和平台配置变化，请以登录后控制台展示的可用模型为准。" }
+      {
+        "question": "3API 是 OpenAI 官方官网吗？",
+        "answer": "不是。3API 是独立第三方 API 接入平台，上游使用官方账号资源。"
+      },
+      {
+        "question": "OpenAI API 和 ChatGPT Plus 是一回事吗？",
+        "answer": "不是。API 通常按实际调用量计费，ChatGPT Plus 是 ChatGPT 产品的订阅方案。需要开通会员请看 ChatGPT 充值页。"
+      },
+      {
+        "question": "支持哪些 OpenAI 模型？",
+        "answer": "模型会随上游和平台配置变化，请以登录后控制台展示的可用模型为准。"
+      },
+      {
+        "question": "我已经买了 Plus，还需要单独充 API 吗？",
+        "answer": "通常需要。Plus 订阅与 API 计费是不同体系，Plus 一般不包含 API 调用额度，具体以官方规则为准。"
+      },
+      {
+        "question": "API Key 可以放在前端网页里吗？",
+        "answer": "绝对不可以。API Key 等同于调用凭证，写入前端代码等于公开暴露，会被他人盗用产生费用。正确做法是放在服务端环境变量或可信的本地配置中。"
+      }
     ]
   },
   "claude-code-api": {
     "path": "/claude-code-api",
     "title": "Claude Code 国内使用教程 - API Key 与 Base URL 配置 | 3API",
-    "description": "3API 面向国内开发者提供 Claude Code API 接入配置说明，覆盖 API Key、Base URL、Token 用量统计、独立密钥和常见连接问题。",
+    "description": "3API 开发者线：Claude Code API 接入配置说明，覆盖 API Key、Base URL、Token 用量统计、独立密钥和常见连接问题。",
+    "keywords": [
+      "claude code 国内使用",
+      "claude code api",
+      "claude code 配置",
+      "claude api key",
+      "claude code 国内"
+    ],
+    "audience": "api",
     "eyebrow": "CLAUDE CODE API",
     "heading": "国内使用 Claude Code，先把 API 接入配置对",
     "summary": "Claude Code 的核心门槛往往不是安装命令，而是 API Key、Base URL、模型权限和网络稳定性。3API 提供第三方 API 网关能力，帮助开发者用统一入口接入后台已开通的模型。",
     "primaryCta": "创建 Claude Code API Key",
+    "primaryPath": "/register",
     "secondaryCta": "查看 Base URL 配置",
     "secondaryPath": "/api-base-url",
     "highlights": [
-      { "title": "配置清晰", "text": "围绕 API Key、Base URL、模型名称和客户端配置文件整理接入路径。" },
-      { "title": "独立密钥", "text": "为 Claude Code 单独创建密钥，方便限额、统计和团队权限管理。" },
-      { "title": "成本可见", "text": "按模型和请求查看 Token 明细，避免长任务消耗变成黑箱。" }
+      {
+        "title": "配置清晰",
+        "text": "围绕 API Key、Base URL、模型名称和客户端配置文件整理接入路径。"
+      },
+      {
+        "title": "独立密钥",
+        "text": "为 Claude Code 单独创建密钥，方便限额、统计和团队权限管理。"
+      },
+      {
+        "title": "成本可见",
+        "text": "按模型和请求查看 Token 明细，避免长任务消耗变成黑箱。"
+      }
     ],
     "sections": [
-      { "title": "Claude Code 国内用户真正卡在哪里", "body": "常见问题集中在无法稳定连接、API Key 获取和支付门槛、Base URL 不知道怎么填、模型名称不匹配，以及长任务失败后无法判断成本。落地配置页应该先解决这些问题，而不是只介绍 Claude Code 是什么。" },
-      { "title": "推荐的接入前检查", "body": "先确认 3API 控制台中对应分组是否有可用模型，再为 Claude Code 创建独立 API Key；配置后用一个小型代码任务验证流式输出、工具调用、超时和请求记录。" },
-      { "title": "生产或团队使用建议", "body": "不要多人共享一个密钥。为项目、成员或环境拆分 API Key，设置额度上限，并定期检查失败请求、异常 Token 消耗和高频调用。" }
+      {
+        "title": "Claude Code 国内用户真正卡在哪里",
+        "body": "常见问题集中在无法稳定连接、API Key 获取和支付门槛、Base URL 不知道怎么填、模型名称不匹配，以及长任务失败后无法判断成本。落地配置页应该先解决这些问题，而不是只介绍 Claude Code 是什么。分清「装不上」和「配不对」是第一步。"
+      },
+      {
+        "title": "推荐的接入前检查",
+        "body": "先确认 3API 控制台中对应分组是否有可用模型，再为 Claude Code 创建独立 API Key；配置后用一个小型代码任务验证流式输出、工具调用、超时和请求记录。如果连最小请求都失败，通常是 Base URL 或模型名称写错，而不是服务不可用。"
+      },
+      {
+        "title": "配置里的几个关键字段",
+        "body": "Base URL 决定请求发往哪个入口，API Key 决定这次请求属于谁，模型名称决定调用哪个模型。这三者混填是接入失败最常见的原因。不同客户端字段名可能写作 base_url、api_base、baseURL 或 endpoint，但含义相同。"
+      },
+      {
+        "title": "生产或团队使用建议",
+        "body": "不要多人共享一个密钥。为项目、成员或环境拆分 API Key，设置额度上限，并定期检查失败请求、异常 Token 消耗和高频调用。这样既能在出问题时快速定位，也能避免个别成员误操作吃掉整月预算。"
+      }
     ],
     "faqs": [
-      { "question": "3API 是 Anthropic 或 Claude 官方官网吗？", "answer": "不是。3API 是独立第三方 API 接入平台，不代表 Anthropic 或 Claude 官方。" },
-      { "question": "使用 Claude Code 一定需要国外信用卡吗？", "answer": "如果直接使用官方服务，支付和地区要求以官方规则为准；通过 3API 使用时，应以 3API 控制台展示的充值、分组和模型可用情况为准。" },
-      { "question": "Claude Code 和 Cursor 可以共用一个 API Key 吗？", "answer": "技术上取决于客户端配置，但不建议共用。为不同工具拆分密钥更利于限额、排障和成本归因。" }
+      {
+        "question": "3API 是 Anthropic 或 Claude 官方官网吗？",
+        "answer": "不是。3API 是独立第三方 API 接入平台，不代表 Anthropic 或 Claude 官方。"
+      },
+      {
+        "question": "使用 Claude Code 一定需要国外信用卡吗？",
+        "answer": "如果直接使用官方服务，支付和地区要求以官方规则为准；通过 3API 使用时，应以 3API 控制台展示的充值、分组和模型可用情况为准。"
+      },
+      {
+        "question": "Claude Code 和 Cursor 可以共用一个 API Key 吗？",
+        "answer": "技术上取决于客户端配置，但不建议共用。为不同工具拆分密钥更利于限额、排障和成本归因。"
+      },
+      {
+        "question": "接入后一直连不上，先查什么？",
+        "answer": "按这个顺序：Base URL 是否完整且包含正确路径、API Key 是否属于当前分组、model 参数是否在控制台可用、网络是否可达。三者都正确仍失败时，再用最小请求验证服务端状态。"
+      },
+      {
+        "question": "长任务跑到一半失败了，费用怎么算？",
+        "answer": "API 按实际消耗的 Token 计费，请求发出去就会产生对应费用。控制台可按请求查看明细。生产环境建议设置额度上限，并对关键任务保留重试策略。"
+      }
     ]
   },
   "cursor-api-key": {
     "path": "/cursor-api-key",
     "title": "Cursor API Key 国内配置 - 接入 Claude 与 OpenAI 兼容模型 | 3API",
-    "description": "Cursor API Key 国内配置指南：了解如何选择 OpenAI 兼容接口、填写 Base URL、管理密钥、查看 Token 用量并降低 AI 编程成本。",
+    "description": "Cursor API Key 配置指南：了解如何选择 OpenAI 兼容接口、填写 Base URL、管理密钥、查看 Token 用量并降低 AI 编程成本。",
+    "keywords": [
+      "cursor api key",
+      "cursor 国内配置",
+      "cursor api",
+      "cursor openai base url",
+      "cursor 接入 claude"
+    ],
+    "audience": "api",
     "eyebrow": "CURSOR API KEY",
     "heading": "让 Cursor 接入可控的 AI API",
     "summary": "很多开发者在 Cursor 中尝试接入 Claude、OpenAI 兼容模型或第三方网关时，真正需要的是稳定的 API Key、清楚的接口地址和可追踪的费用记录。",
     "primaryCta": "创建 Cursor 专用 Key",
+    "primaryPath": "/register",
     "secondaryCta": "理解 Token 成本",
     "secondaryPath": "/token-guide",
     "highlights": [
-      { "title": "OpenAI 兼容", "text": "支持自定义 OpenAI 兼容地址的工具通常可以通过替换接口地址接入。" },
-      { "title": "模型分组", "text": "按项目或团队分配模型权限，避免测试环境和生产环境混用。" },
-      { "title": "用量归因", "text": "将 Cursor 单独设为一个 API Key，后续能清楚看见消耗来自哪里。" }
+      {
+        "title": "OpenAI 兼容",
+        "text": "支持自定义 OpenAI 兼容地址的工具通常可以通过替换接口地址接入。"
+      },
+      {
+        "title": "模型分组",
+        "text": "按项目或团队分配模型权限，避免测试环境和生产环境混用。"
+      },
+      {
+        "title": "用量归因",
+        "text": "将 Cursor 单独设为一个 API Key，后续能清楚看见消耗来自哪里。"
+      }
     ],
     "sections": [
-      { "title": "Cursor 用户的典型搜索需求", "body": "用户通常会搜索 Cursor API Key、Cursor Claude API、Cursor 国内配置、Cursor OpenAI Base URL 等词。背后的需求是让 AI 编程工具能稳定调用模型，并且不要把成本混进其他项目。" },
-      { "title": "配置时要核对什么", "body": "核对 Base URL 是否包含正确路径、API Key 是否属于当前分组、model 参数是否在控制台可用，并确认客户端是否支持流式输出和工具调用。" },
-      { "title": "降低成本的做法", "body": "给 Cursor 设置独立额度，日常任务使用合适模型，长上下文任务前先清理无关文件和历史，并定期查看高消耗请求。" }
+      {
+        "title": "Cursor 用户的典型搜索需求",
+        "body": "用户通常会搜索 Cursor API Key、Cursor Claude API、Cursor 国内配置、Cursor OpenAI Base URL 等词。背后的需求是让 AI 编程工具能稳定调用模型，并且不要把成本混进其他项目。这个需求本身是正当的，难点通常在于配置字段和成本归属，而不是工具本身。"
+      },
+      {
+        "title": "配置时要核对什么",
+        "body": "核对 Base URL 是否包含正确路径、API Key 是否属于当前分组、model 参数是否在控制台可用，并确认客户端是否支持流式输出和工具调用。Cursor 不同版本对自定义接口的支持程度可能不同，升级客户端后建议重新验证一次配置。"
+      },
+      {
+        "title": "降低成本的做法",
+        "body": "给 Cursor 设置独立额度，日常任务使用合适模型，长上下文任务前先清理无关文件和历史，并定期查看高消耗请求。AI 编程工具的Token 消耗很容易失控，因为每次编辑都可能触发多次请求。"
+      },
+      {
+        "title": "团队里的密钥分配建议",
+        "body": "为每个成员或每条工作线创建独立密钥，不要共用。这样既能在账单异常时定位到具体来源，也能在成员变动时单独停用而不影响其他人。"
+      }
     ],
     "faqs": [
-      { "question": "Cursor 可以使用第三方 API 网关吗？", "answer": "只要当前 Cursor 版本支持自定义 OpenAI 兼容接口，并且目标模型与端点兼容，通常可以接入。具体以客户端实际能力为准。" },
-      { "question": "为什么 Cursor 里模型名称填了还是不可用？", "answer": "常见原因包括模型不在当前分组、名称拼写不一致、接口端点不匹配、密钥额度不足或客户端缓存未刷新。" },
-      { "question": "Cursor 消耗怎么单独统计？", "answer": "建议为 Cursor 创建独立 API Key，在 3API 控制台按密钥和模型查看请求与 Token 明细。" }
+      {
+        "question": "Cursor 可以使用第三方 API 网关吗？",
+        "answer": "只要当前 Cursor 版本支持自定义 OpenAI 兼容接口，并且目标模型与端点兼容，通常可以接入。具体以客户端实际能力为准。"
+      },
+      {
+        "question": "为什么 Cursor 里模型名称填了还是不可用？",
+        "answer": "常见原因包括模型不在当前分组、名称拼写不一致、接口端点不匹配、密钥额度不足或客户端缓存未刷新。"
+      },
+      {
+        "question": "Cursor 消耗怎么单独统计？",
+        "answer": "建议为 Cursor 创建独立 API Key，在 3API 控制台按密钥和模型查看请求与 Token 明细。"
+      },
+      {
+        "question": "接入 Cursor 需要 ChatGPT Plus 吗？",
+        "answer": "不需要。Plus 是 ChatGPT 的订阅服务，与 Cursor 使用的 API Key 是两套独立体系。需要开通 Plus 请看 ChatGPT 充值页。"
+      }
     ]
   },
   "api-base-url": {
     "path": "/api-base-url",
     "title": "API Base URL 怎么填？OpenAI 兼容接口配置说明 | 3API",
     "description": "解释 API Base URL、API Key、模型名称和 OpenAI 兼容接口的关系，帮助开发者配置 Claude Code、Codex、Cursor、OpenCode 等 AI 工具。",
+    "keywords": [
+      "base url 是什么",
+      "api base url 怎么填",
+      "openai base url",
+      "api 配置",
+      "base url 配置"
+    ],
+    "audience": "api",
     "eyebrow": "BASE URL GUIDE",
     "heading": "Base URL 填错，API Key 再对也跑不通",
     "summary": "国内开发者配置 AI 编程工具时，经常把 API Key、Base URL、模型名称和端点路径混在一起。理解这几个字段的区别，能减少大部分接入失败。",
     "primaryCta": "查看我的接口地址",
+    "primaryPath": "/register",
     "secondaryCta": "返回 API 中转站",
     "secondaryPath": "/api-relay",
     "highlights": [
-      { "title": "Base URL", "text": "表示客户端请求发往哪个 API 服务入口，通常不是 API Key 本身。" },
-      { "title": "API Key", "text": "表示调用凭证，应只放在服务端、本地配置或可信客户端中。" },
-      { "title": "模型名称", "text": "决定本次请求调用哪个模型，必须与平台可用模型保持一致。" }
+      {
+        "title": "Base URL",
+        "text": "表示客户端请求发往哪个 API 服务入口，通常不是 API Key 本身。"
+      },
+      {
+        "title": "API Key",
+        "text": "表示调用凭证，应只放在服务端、本地配置或可信客户端中。"
+      },
+      {
+        "title": "模型名称",
+        "text": "决定本次请求调用哪个模型，必须与平台可用模型保持一致。"
+      }
     ],
     "sections": [
-      { "title": "Base URL 和 API Key 的区别", "body": "Base URL 是接口地址，API Key 是身份凭证。一个告诉客户端往哪里发请求，另一个告诉平台这次请求属于谁。两者都正确，模型名称和端点也匹配，调用才会成功。" },
-      { "title": "哪些工具会用到 Base URL", "body": "Claude Code、Codex、Cursor、OpenCode、Chatbox、各类 Agent 框架和 OpenAI SDK 都可能需要配置接口地址。不同工具字段名可能写作 base_url、api_base、baseURL 或 endpoint。" },
-      { "title": "排查顺序", "body": "先看 3API 控制台的可用端点和模型，再检查客户端配置文件、环境变量、model 参数、网络代理和错误码。不要把 API Key 写到前端网页或公开仓库。" }
+      {
+        "title": "Base URL 和 API Key 的区别",
+        "body": "Base URL 是接口地址，API Key 是身份凭证。一个告诉客户端往哪里发请求，另一个告诉平台这次请求属于谁。两者都正确，模型名称和端点也匹配，调用才会成功。最常见的错误是把 Key 粘到 Base URL 字段里，或者反过来。"
+      },
+      {
+        "title": "哪些工具会用到 Base URL",
+        "body": "Claude Code、Codex、Cursor、OpenCode、Chatbox、各类 Agent 框架和 OpenAI SDK 都可能需要配置接口地址。不同工具字段名可能写作 base_url、api_base、baseURL 或 endpoint。认准它表示「入口地址」这一点，就不会填错。"
+      },
+      {
+        "title": "排查顺序",
+        "body": "先看 3API 控制台的可用端点和模型，再检查客户端配置文件、环境变量、model 参数、网络代理和错误码。不要把 API Key 写到前端网页或公开仓库。遇到问题时按这个顺序排除，比随机改配置高效得多。"
+      },
+      {
+        "title": "为什么换工具就要重新配",
+        "body": "不同客户端对端点路径、流式输出、工具调用和模型列表的支持程度不同，同一个 Key 在 A 工具跑通不代表在 B 工具也能用。为不同工具创建独立密钥，出问题时才能快速判断是配置问题还是工具兼容问题。"
+      }
     ],
     "faqs": [
-      { "question": "Base URL 是不是填 API Key？", "answer": "不是。Base URL 是接口地址，API Key 是密钥。两者是不同字段。" },
-      { "question": "为什么同一个 Key 在不同工具里表现不同？", "answer": "不同工具对端点路径、流式输出、工具调用和模型列表的支持不同，需要按工具分别验证。" },
-      { "question": "Base URL 能公开发给别人吗？", "answer": "接口地址本身通常不是密钥，但仍应结合平台说明谨慎分享。API Key 绝不能公开。" }
+      {
+        "question": "Base URL 是不是填 API Key？",
+        "answer": "不是。Base URL 是接口地址，API Key 是密钥。两者是不同字段。"
+      },
+      {
+        "question": "为什么同一个 Key 在不同工具里表现不同？",
+        "answer": "不同工具对端点路径、流式输出、工具调用和模型列表的支持不同，需要按工具分别验证。"
+      },
+      {
+        "question": "Base URL 能公开发给别人吗？",
+        "answer": "接口地址本身通常不是密钥，但仍应结合平台说明谨慎分享。API Key 绝不能公开。"
+      },
+      {
+        "question": "填对了但还是报错，先看哪里？",
+        "answer": "先看 model 参数是否在控制台可用列表里，这是最容易被忽略的一项。其次确认端点路径是否完整，以及网络是否能连通接口地址。"
+      }
     ]
   },
   "openai-api-domestic-payment": {
     "path": "/openai-api-domestic-payment",
     "title": "OpenAI API 国内接入与充值方式对比 - 开发者避坑指南 | 3API",
     "description": "面向国内开发者说明 OpenAI API 直连、第三方 API 网关、团队统一计费和 ChatGPT Plus 的区别，避免把充值、订阅和 API 调用混为一谈。",
+    "keywords": [
+      "openai api 国内充值",
+      "openai api 国内",
+      "api 充值",
+      "国内 api 接入",
+      "openai 充值方式"
+    ],
+    "audience": "api",
     "eyebrow": "OPENAI API CHINA",
     "heading": "国内用 OpenAI API，先分清接入和充值",
     "summary": "很多用户搜索 OpenAI API 国内充值，其实是在找一个能稳定调用、能支付、能看明细、能接入项目的方案。3API 提供的是第三方 API 接入和用量管理服务，不销售 ChatGPT Plus。",
     "primaryCta": "使用 API 接入",
+    "primaryPath": "/register",
     "secondaryCta": "Plus 和 API 区别",
     "secondaryPath": "/chatgpt-plus-vs-api",
     "highlights": [
-      { "title": "不是 Plus 代购", "text": "ChatGPT Plus 是订阅产品，API 是程序化调用服务，两者权益通常不互通。" },
-      { "title": "按量计费", "text": "API 成本取决于模型、输入输出 Token、缓存和实际调用次数。" },
-      { "title": "团队管理", "text": "统一创建密钥、设置额度并查看用量，避免多人共用官方账号造成成本混乱。" }
+      {
+        "title": "不是 Plus 代购",
+        "text": "ChatGPT Plus 是订阅产品，API 是程序化调用服务，两者权益通常不互通。"
+      },
+      {
+        "title": "按量计费",
+        "text": "API 成本取决于模型、输入输出 Token、缓存和实际调用次数。"
+      },
+      {
+        "title": "团队管理",
+        "text": "统一创建密钥、设置额度并查看用量，避免多人共用官方账号造成成本混乱。"
+      }
     ],
     "sections": [
-      { "title": "用户为什么搜国内充值", "body": "常见动机包括没有可用支付方式、官方账号注册门槛高、项目急需稳定接口、团队需要统一报销和用量记录。落地页应先讲清这些问题，而不是泛泛介绍 OpenAI。" },
-      { "title": "三种接入路径的区别", "body": "官方 API 直连适合具备官方账号、支付和网络条件的用户；第三方 API 网关适合希望快速接入和统一管理的开发者；ChatGPT Plus 适合在 ChatGPT 产品内使用，不等于 API 余额。" },
-      { "title": "选择服务时的避坑点", "body": "检查是否明确第三方身份、是否有用量明细、是否能创建独立密钥、是否说明模型可用范围、是否提供退款或余额规则，以及是否避免夸大官方授权。" }
+      {
+        "title": "用户为什么搜国内充值",
+        "body": "常见动机包括没有可用支付方式、官方账号注册门槛高、项目急需稳定接口、团队需要统一报销和用量记录。落地页应先讲清这些问题，而不是泛泛介绍 OpenAI。搞清楚用户到底要「开会员」还是「接API」，是这个页面最重要的判断。"
+      },
+      {
+        "title": "三种接入路径的区别",
+        "body": "官方 API 直连适合具备官方账号、支付和网络条件的用户；第三方 API 网关适合希望快速接入和统一管理的开发者；ChatGPT Plus 适合在 ChatGPT 产品内使用，不等于 API 余额。三条路径可以同时使用，互不冲突。"
+      },
+      {
+        "title": "选择服务时的避坑点",
+        "body": "检查是否明确第三方身份、是否有用量明细、是否能创建独立密钥、是否说明模型可用范围、是否提供退款或余额规则，以及是否避免夸大官方授权。价格不是唯一考量，稳定性和可追溯性直接影响生产可用性。"
+      },
+      {
+        "title": "为什么按量计费更适合开发者",
+        "body": "API 不收月费，闲置不调用几乎不产生费用。这与订阅制的思路相反：如果你只是偶尔用一次，订阅可能更划算；如果持续高频调用，按量计费通常更经济。用一段时间的实际账单来验证，比凭直觉判断可靠。"
+      }
     ],
     "faqs": [
-      { "question": "3API 能给 OpenAI 官方账户充值吗？", "answer": "3API 提供第三方 API 接入和用量管理服务，不是 OpenAI 官方充值渠道。" },
-      { "question": "买了 ChatGPT Plus 就能调用 API 吗？", "answer": "通常不能。Plus 订阅和 API 计费是不同体系，具体以 OpenAI 官方规则为准。" },
-      { "question": "国内开发应用更适合 Plus 还是 API？", "answer": "如果要把模型接入网站、工具、机器人、IDE 或自动化流程，应使用 API；如果只在 ChatGPT 产品里对话，则关注 Plus 或其他订阅方案。" }
+      {
+        "question": "3API 能给 OpenAI 官方账户充值吗？",
+        "answer": "就API 接入这条产品线而言，3API 不是 OpenAI 官方充值渠道。ChatGPT 会员开通是另一条独立产品线，请看 ChatGPT 充值页。"
+      },
+      {
+        "question": "买了 ChatGPT Plus 就能调用 API 吗？",
+        "answer": "通常不能。Plus 订阅和 API 计费是不同体系，具体以 OpenAI 官方规则为准。"
+      },
+      {
+        "question": "国内开发应用更适合 Plus 还是 API？",
+        "answer": "如果要把模型接入网站、工具、机器人、IDE 或自动化流程，应使用 API；如果只在 ChatGPT 产品里对话，则关注 Plus 或其他订阅方案。"
+      },
+      {
+        "question": "怎么判断自己该买哪一条？",
+        "answer": "问自己一个问题：需要把模型接进自己写的程序吗？需要就用 API；不需要，只在对话框里用，就考虑会员服务。这是最快也最准确的判断方法。"
+      }
     ]
   },
   "codex-api": {
     "path": "/codex-api",
     "title": "Codex 国内配置教程 - API Key 与 AI 编程统一接口 | 3API",
-    "description": "3API Codex 国内配置指南：填写 API 地址与密钥，在 Codex 客户端、AI 编程工作流和 OpenAI 兼容工具中使用后台已开通的模型能力。",
+    "description": "Codex 配置指南：填写 API 地址与密钥，在 Codex 客户端、AI 编程工作流和 OpenAI 兼容工具中使用已开通的模型能力。",
+    "keywords": [
+      "codex 国内配置",
+      "codex api",
+      "codex api key",
+      "codex base url",
+      "codex 配置"
+    ],
+    "audience": "api",
     "eyebrow": "CODEX FOR DEVELOPERS",
     "heading": "Codex 国内配置，重点是 Key、地址和模型",
     "summary": "创建独立 API Key，配置接口地址和模型名称，在控制台持续查看调用量与费用。适合个人开发者、Agent 工程师和研发团队。",
     "primaryCta": "开始配置",
+    "primaryPath": "/register",
     "secondaryCta": "查看 Base URL 配置",
     "secondaryPath": "/api-base-url",
     "highlights": [
-      { "title": "快速配置", "text": "通过 API 地址、密钥和模型名称完成客户端接入。" },
-      { "title": "会话连续", "text": "路由系统支持会话保持，减少长任务中的上下文漂移。" },
-      { "title": "成本可见", "text": "按任务所产生的请求和 Token 追踪实际使用情况。" }
+      {
+        "title": "快速配置",
+        "text": "通过 API 地址、密钥和模型名称完成客户端接入。"
+      },
+      {
+        "title": "会话连续",
+        "text": "路由系统支持会话保持，减少长任务中的上下文漂移。"
+      },
+      {
+        "title": "成本可见",
+        "text": "按任务所产生的请求和 Token 追踪实际使用情况。"
+      }
     ],
     "sections": [
-      { "title": "接入前需要准备什么", "body": "注册 3API、确认可用分组并创建 API Key，同时准备客户端需要的 Base URL、模型名称和本地配置文件位置。密钥只应保存在可信的本地配置或服务端环境变量中。" },
-      { "title": "兼容性检查", "body": "接入后先验证模型名称、流式输出、工具调用和长任务行为。不同客户端版本的配置字段可能不同，遇到 config.toml、auth.json 或环境变量配置问题时，应以对应客户端文档为准。" },
-      { "title": "团队使用", "body": "建议为成员或项目拆分密钥并设置额度，避免多人共享一个密钥造成权限和成本归属不清。" }
+      {
+        "title": "接入前需要准备什么",
+        "body": "注册 3API、确认可用分组并创建 API Key，同时准备客户端需要的 Base URL、模型名称和本地配置文件位置。密钥只应保存在可信的本地配置或服务端环境变量中，不要放进代码仓库或截图里。"
+      },
+      {
+        "title": "兼容性检查",
+        "body": "接入后先验证模型名称、流式输出、工具调用和长任务行为。不同客户端版本的配置字段可能不同，遇到 config.toml、auth.json 或环境变量配置问题时，应以对应客户端文档为准。先用最小请求跑通再放开使用。"
+      },
+      {
+        "title": "团队使用",
+        "body": "建议为成员或项目拆分密钥并设置额度，避免多人共享一个密钥造成权限和成本归属不清。出现异常消耗时，独立密钥能让你快速定位到具体来源。"
+      },
+      {
+        "title": "Codex 登录报错与地区限制",
+        "body": "Codex 的网页登录与客户端配置是两件事。若客户端登录时出现 token 交换失败或地区不支持的错误，那是 OpenAI 服务端按出口 IP 判定的账号侧问题，不是 API 配置问题。想避开这个问题，可以直接用 API Key 方式接入，这也是本页讨论的路径。"
+      }
     ],
     "faqs": [
-      { "question": "需要购买 ChatGPT Plus 才能使用吗？", "answer": "不需要。ChatGPT Plus 和 API 服务是不同产品，3API 不销售 Plus。" },
-      { "question": "是否可以用于其他 AI 编程工具？", "answer": "支持自定义 OpenAI 兼容地址的工具通常可以接入，仍需以客户端能力和平台可用模型为准。" },
-      { "question": "API Key 可以公开分享吗？", "answer": "不可以。API Key 等同调用凭证，应避免提交到 Git、网页前端或公开聊天记录。" }
+      {
+        "question": "需要购买 ChatGPT Plus 才能使用吗？",
+        "answer": "不需要。ChatGPT Plus 和 API 服务是不同产品。需要开通 Plus 请看 ChatGPT 充值页。"
+      },
+      {
+        "question": "是否可以用于其他 AI 编程工具？",
+        "answer": "支持自定义 OpenAI 兼容地址的工具通常可以接入，仍需以客户端能力和平台可用模型为准。"
+      },
+      {
+        "question": "API Key 可以公开分享吗？",
+        "answer": "不可以。API Key 等同调用凭证，应避免提交到 Git、网页前端或公开聊天记录。"
+      },
+      {
+        "question": "客户端登录失败，是不是配置错了？",
+        "answer": "不一定。如果报错来自 OpenAI 账号登录环节（如地区不支持、token 交换失败），属于账号与网络环境问题，与 API Key 配置无关。用 API Key 方式接入可以绕过这一环。"
+      }
     ]
   },
   "full-api": {
     "path": "/full-api",
     "title": "满血 API 是什么？模型能力与验证方法 | 3API",
     "description": "解释满血 API 的含义，以及如何通过模型标识、上下文、流式输出、工具调用、用量记录等方式验证 AI API 能力。",
+    "keywords": [
+      "满血 api",
+      "api 能力验证",
+      "模型降级怎么看",
+      "api 是否安全"
+    ],
+    "audience": "api",
     "eyebrow": "MODEL CAPABILITY",
     "heading": "“满血 API”不应只是一句宣传语",
     "summary": "我们将“满血”定义为：在平台标明的模型和功能范围内，保留对应上游模型的原生能力，不主动替换为低规格模型或删减已承诺的功能。",
     "primaryCta": "查看可用模型",
+    "primaryPath": "/register",
     "secondaryCta": "了解 API 中转",
     "secondaryPath": "/api-relay",
     "highlights": [
-      { "title": "模型标识", "text": "核对请求模型、响应模型和平台实际路由记录。" },
-      { "title": "能力测试", "text": "验证上下文、工具调用、结构化输出和流式响应。" },
-      { "title": "长期记录", "text": "结合延迟、成功率和用量明细持续判断，而不是依赖单次问答。" }
+      {
+        "title": "模型标识",
+        "text": "核对请求模型、响应模型和平台实际路由记录。"
+      },
+      {
+        "title": "能力测试",
+        "text": "验证上下文、工具调用、结构化输出和流式响应。"
+      },
+      {
+        "title": "长期记录",
+        "text": "结合延迟、成功率和用量明细持续判断，而不是依赖单次问答。"
+      }
     ],
     "sections": [
-      { "title": "什么叫满血 API", "body": "它不是行业统一认证术语。对 3API 而言，它描述的是已标明模型的原生能力交付，而不是对所有请求速度、输出结果或永久可用性的无条件保证。" },
-      { "title": "怎样验证模型能力", "body": "使用可重复的测试集检查模型标识、最大上下文、工具调用、JSON 输出、视觉输入与流式响应，再把结果与平台标注能力进行核对。" },
-      { "title": "为什么结果仍可能不同", "body": "模型版本、系统提示、采样参数、上下文内容、客户端实现和上游更新都会影响输出，不应把措辞差异直接等同于模型降级。" }
+      {
+        "title": "什么叫满血 API",
+        "body": "它不是行业统一认证术语。对 3API 而言，它描述的是已标明模型的原生能力交付，而不是对所有请求速度、输出结果或永久可用性的无条件承诺。营销词没有统一定义，所以更应该看可验证的证据。"
+      },
+      {
+        "title": "怎样验证模型能力",
+        "body": "使用可重复的测试集检查模型标识、最大上下文、工具调用、JSON 输出、视觉输入与流式响应，再把结果与平台标注能力进行核对。用同一组问题多次测试，比一次对话更能说明问题。"
+      },
+      {
+        "title": "为什么结果仍可能不同",
+        "body": "模型版本、系统提示、采样参数、上下文内容、客户端实现和上游更新都会影响输出，不应把措辞差异直接等同于模型降级。判断依据应是可复现的能力差异，而不是主观文风。"
+      },
+      {
+        "title": "服务方应该提供什么证据",
+        "body": "负责任的服务方会明确说明上游来源、可验证的模型标识、以及可自查的用量明细。你可以据此判断服务是否透明。若平台连这些基本信息都回避，只反复强调形容词，那本身就值得警惕。"
+      }
     ],
     "faqs": [
-      { "question": "满血 API 是官方认证名称吗？", "answer": "不是，这是市场常用表达，并无统一官方认证标准。" },
-      { "question": "回答风格不同就是模型被替换了吗？", "answer": "不能据此判断。应结合模型标识、能力测试、请求记录和多次可复现实验。" },
-      { "question": "3API 是否保证永不波动？", "answer": "不作这种绝对承诺。上游限流和网络变化可能影响调用，平台通过调度与监控改善可用性。" }
+      {
+        "question": "满血 API 是官方认证名称吗？",
+        "answer": "不是，这是市场常用表达，并无统一官方认证标准。"
+      },
+      {
+        "question": "回答风格不同就是模型被替换了吗？",
+        "answer": "不能据此判断。应结合模型标识、能力测试、请求记录和多次可复现实验。"
+      },
+      {
+        "question": "3API 是否保证永不波动？",
+        "answer": "不作这种绝对承诺。上游限流和网络变化可能影响调用，平台通过调度与监控改善可用性。"
+      },
+      {
+        "question": "怎么验证模型标识是否属实？",
+        "answer": "在控制台查看请求记录中的模型字段，并结合能力测试综合判断。只看单次回答无法得出结论。"
+      }
     ]
   },
   "token-guide": {
     "path": "/token-guide",
     "title": "API Token 是什么？Token 计费与成本说明 | 3API",
     "description": "了解 AI API Token、输入 Token、输出 Token、缓存 Token 和 API Key 的区别，并学习如何估算与控制模型调用成本。",
+    "keywords": [
+      "token 计费",
+      "api token 是什么",
+      "token 成本",
+      "输入输出 token",
+      "api 费用计算"
+    ],
+    "audience": "api",
     "eyebrow": "TOKEN GUIDE",
     "heading": "看懂 Token，才能真正控制 API 成本",
     "summary": "Token 是模型处理文本和其他内容时使用的计量单位。输入、输出和缓存可能采用不同价格，最终费用以模型、分组与实际用量为准。",
     "primaryCta": "查看我的用量",
+    "primaryPath": "/register",
     "secondaryCta": "比较 Plus 与 API",
     "secondaryPath": "/chatgpt-plus-vs-api",
     "highlights": [
-      { "title": "输入 Token", "text": "通常包括系统提示、用户消息、历史上下文和工具结果。" },
-      { "title": "输出 Token", "text": "模型生成的回答与工具调用参数通常计入输出。" },
-      { "title": "缓存 Token", "text": "部分模型为重复上下文提供缓存读取或写入计费。" }
+      {
+        "title": "输入 Token",
+        "text": "通常包括系统提示、用户消息、历史上下文和工具结果。"
+      },
+      {
+        "title": "输出 Token",
+        "text": "模型生成的回答与工具调用参数通常计入输出。"
+      },
+      {
+        "title": "缓存 Token",
+        "text": "部分模型为重复上下文提供缓存读取或写入计费。"
+      }
     ],
     "sections": [
-      { "title": "Token 和 API Key 不一样", "body": "Token 是模型用量单位；API Key 是调用凭证。不要因为两者都常被称作 token 而混淆，更不要向任何人泄露 API Key。" },
-      { "title": "费用为什么会变化", "body": "不同模型、输入输出方向、缓存策略和平台分组可能使用不同单价。长上下文和较长输出通常会增加费用。" },
-      { "title": "如何控制成本", "body": "选择适合任务的模型，限制最大输出，压缩无关上下文，为密钥设置额度，并定期检查异常请求和高消耗任务。" }
+      {
+        "title": "Token 和 API Key 不一样",
+        "body": "Token 是模型用量单位；API Key 是调用凭证。不要因为两者都常被称作 token 而混淆，更不要向任何人泄露 API Key。一个是计费单位，一个是身份证明，混用会导致判断失误。"
+      },
+      {
+        "title": "费用为什么会变化",
+        "body": "不同模型、输入输出方向、缓存策略和平台分组可能使用不同单价。长上下文和较长输出通常会增加费用。这意味着同样的问题，模型选择不同、上下文长度不同，账单可能差很多倍。"
+      },
+      {
+        "title": "如何控制成本",
+        "body": "选择适合任务的模型，限制最大输出，压缩无关上下文，为密钥设置额度，并定期检查异常请求和高消耗任务。对大多数项目来说，控制成本最有效的手段不是找更便宜的模型，而是减少不必要的调用。"
+      },
+      {
+        "title": "AI 编程工具为什么特别费Token",
+        "body": "Cursor、Claude Code 这类工具会在你每次编辑、每次报错、每轮对话中多次调用模型，且往往携带完整上下文。单次交互看起来不多，累计起来很容易超出预期。为这类工具单独设额度是必要措施。"
+      }
     ],
     "faqs": [
-      { "question": "一个中文字符等于一个 Token 吗？", "answer": "不一定。Token 数量由具体模型的分词方式决定，不能简单按字符一比一计算。" },
-      { "question": "为什么输入比我写的内容更多？", "answer": "请求还可能包含系统提示、历史消息、工具定义和客户端附加上下文。" },
-      { "question": "如何查看实际消耗？", "answer": "可以在 3API 控制台的用量记录中按模型和时间查看请求与 Token 明细。" }
+      {
+        "question": "一个中文字符等于一个 Token 吗？",
+        "answer": "不一定。Token 数量由具体模型的分词方式决定，不能简单按字符一比一计算。"
+      },
+      {
+        "question": "为什么输入比我写的内容更多？",
+        "answer": "请求还可能包含系统提示、历史消息、工具定义和客户端附加上下文。"
+      },
+      {
+        "question": "如何查看实际消耗？",
+        "answer": "可以在 3API 控制台的用量记录中按模型和时间查看请求与 Token 明细。"
+      },
+      {
+        "question": "订阅 Plus 会不会更省？",
+        "answer": "取决于使用方式。若只在 ChatGPT 里对话，订阅更省；若持续高频调用或需要接入程序，按量计费通常更经济。"
+      }
     ]
   },
   "chatgpt-plus-vs-api": {
     "path": "/chatgpt-plus-vs-api",
     "title": "ChatGPT Plus 和 API 有什么区别？| 3API",
-    "description": "客观比较 ChatGPT Plus 与 OpenAI API 的使用方式、计费、适用人群和开发能力。3API 不销售或代购 ChatGPT Plus。",
+    "description": "客观比较 ChatGPT Plus 与 OpenAI API 的使用方式、计费、适用人群和开发能力，说明两条产品线的差异与选择依据。",
+    "keywords": [
+      "chatgpt plus 和 api 区别",
+      "plus 还是 api",
+      "chatgpt 订阅区别",
+      "chatgpt plus 值不值"
+    ],
+    "audience": "api",
     "eyebrow": "PLUS VS API",
     "heading": "ChatGPT Plus 和 API，不是同一种产品",
-    "summary": "Plus 面向 ChatGPT 产品内的交互使用；API 面向程序、自动化与开发集成。3API 提供 API 接入服务，不销售或代购 ChatGPT Plus。",
-    "primaryCta": "使用 API 服务",
+    "summary": "Plus 面向 ChatGPT 产品内的交互使用；API 面向程序、自动化与开发集成。3API 同时提供 ChatGPT 会员服务和 API 接入服务，两者独立计费。",
+    "primaryCta": "开通 ChatGPT 会员",
+    "primaryPath": "/register",
     "secondaryCta": "阅读 Token 指南",
     "secondaryPath": "/token-guide",
     "highlights": [
-      { "title": "使用方式", "text": "Plus 主要在 ChatGPT 产品中使用，API 由程序通过接口调用。" },
-      { "title": "计费方式", "text": "Plus 通常为周期订阅，API 通常按照模型实际调用量计费。" },
-      { "title": "适用对象", "text": "日常对话偏向 Plus；应用开发、Agent 和自动化偏向 API。" }
+      {
+        "title": "使用方式",
+        "text": "Plus 主要在 ChatGPT 产品中使用，API 由程序通过接口调用。"
+      },
+      {
+        "title": "计费方式",
+        "text": "Plus 通常为周期订阅，API 通常按照模型实际调用量计费。"
+      },
+      {
+        "title": "适用对象",
+        "text": "日常对话偏向 Plus；应用开发、Agent 和自动化偏向 API。"
+      }
     ],
     "sections": [
-      { "title": "什么时候选择 Plus", "body": "如果主要需求是在 ChatGPT 官方产品中进行对话、文件处理和使用其产品功能，应了解官方 Plus 订阅。订阅可用性和地区要求以 OpenAI 官方说明为准。" },
-      { "title": "什么时候选择 API", "body": "如果要把模型接入网站、内部系统、IDE、机器人或批处理流程，API 通常更合适，并且需要自行处理界面、数据和调用逻辑。" },
-      { "title": "两者额度互通吗", "body": "通常不互通。购买 ChatGPT Plus 不等于获得 API 调用余额，API 消费也不会自动获得 Plus 权益。" }
+      {
+        "title": "3API 的两条产品线",
+        "body": "3API 同时提供两条彼此独立的产品线：ChatGPT 会员线（代充、成品号、租号）面向个人用户；AI API 开发者线（API Key、Base URL、按 Token 计费）面向开发者需求。两条线独立计费、独立交付，你可以只使用其中一条，也可以同时使用。这个页面存在的目的，是帮你判断该走哪条线。"
+      },
+      {
+        "title": "什么时候选择 Plus",
+        "body": "如果主要需求是在 ChatGPT 官方产品中进行对话、文件处理和使用其产品功能，应了解官方 Plus 订阅。订阅可用性和地区要求以 OpenAI 官方说明为准。这类需求不需要任何 API 配置，付费即用。"
+      },
+      {
+        "title": "什么时候选择 API",
+        "body": "如果要把模型接入网站、内部系统、IDE、机器人或批处理流程，API 通常更合适，并且需要自行处理界面、数据和调用逻辑。API 不含界面，体验完全取决于你自己的实现。"
+      },
+      {
+        "title": "两者额度互通吗",
+        "body": "通常不互通。购买 ChatGPT Plus 不等于获得 API 调用余额，API 消费也不会自动获得 Plus 权益。把这两笔账混在一起算，是很多用户觉得「怎么这么贵」的根源。"
+      },
+      {
+        "title": "怎么快速判断",
+        "body": "问自己一个问题：需要把模型接进自己写的程序吗？不需要，只在对话框里用，就选会员；需要，就选 API。这个判断能覆盖绝大多数场景，剩下的才是需要细看计费的少数情况。"
+      }
     ],
     "faqs": [
-      { "question": "3API 可以代购 ChatGPT Plus 吗？", "answer": "不可以。3API 不销售或代购 ChatGPT Plus。" },
-      { "question": "有 Plus 就能免费调用 API 吗？", "answer": "通常不能。Plus 订阅与 API 计费是不同体系，请以 OpenAI 官方最新规则为准。" },
-      { "question": "开发应用应该选哪个？", "answer": "需要程序化调用、批处理或嵌入自有产品时，应使用 API。" }
+      {
+        "question": "3API 可以代购 ChatGPT Plus 吗？",
+        "answer": "可以。3API 的ChatGPT 会员线提供代充、成品号与租号三种方式，具体见 ChatGPT 充值页。"
+      },
+      {
+        "question": "有 Plus 就能免费调用 API 吗？",
+        "answer": "通常不能。Plus 订阅与 API 计费是不同体系，请以 OpenAI 官方最新规则为准。"
+      },
+      {
+        "question": "开发应用应该选哪个？",
+        "answer": "需要程序化调用、批处理或嵌入自有产品时，应使用 API；只在 ChatGPT 产品内对话则选择 Plus。"
+      },
+      {
+        "question": "两条产品线可以同时用吗？",
+        "answer": "可以。它们完全独立计费和交付，不互为前提，也不会互相影响。"
+      },
+      {
+        "question": "怎么选最省钱的方案？",
+        "answer": "看使用方式而非价格高低：偶尔对话选订阅省心，持续高频调用或要接入程序则按量计费更省。用一段时间的实际账单验证最可靠。"
+      }
     ]
   },
   "compute-company": {
     "path": "/compute-company",
     "title": "3API 推广计划 - 分享给好友，好友下单你拿返点 | 3API",
-    "description": "3API 推广计划只有一级、没有档位：你分享自己的邀请链接，好友在商城下单后，按该商品上架时设置的返佣比例结算，返点自动进入你的推广钱包，可提现、可抵扣下次购物，规则和流水全部在后台可查。",
+    "description": "3API 推广计划只有一级、没有档位：分享邀请链接，好友在商城下单后按商品返佣比例结算，返点自动进入推广钱包，可提现、可抵扣下次购物。",
+    "keywords": [
+      "3api 推广",
+      "推广返佣",
+      "邀请返点",
+      "chatgpt 推广计划"
+    ],
+    "audience": "api",
     "eyebrow": "REFERRAL PROGRAM",
     "heading": "分享 3API，好友下单你就拿返点",
     "summary": "3API 提供产品、计费、路由和交付基础设施，你只负责把邀请链接分享给真正需要的人。加入不收费，也没有任何加盟或垫资要求；但推广、客服和时间仍是你自己的成本。",
     "primaryCta": "登录查看我的推广计划",
-    "secondaryCta": "了解 API 产品",
+    "primaryPath": "/register",
+    "secondaryCta": "了解产品线",
     "secondaryPath": "/api-relay",
     "highlights": [
-      { "title": "只有一级", "text": "只算你直接邀请的人，没有二级、三级，也没有团队层级和下线。" },
-      { "title": "真实消费才计费", "text": "返点来自好友在商城的真实消费，按商品上架时设置的返佣比例结算，不来自购买虚拟份额，也不按发展人数计酬。" },
-      { "title": "流水可查", "text": "每笔返点的商品返佣比例快照、冻结、可用和提现状态都在推广后台留痕。" }
+      {
+        "title": "只有一级",
+        "text": "只算你直接邀请的人，没有二级、三级，也没有团队层级和下线。"
+      },
+      {
+        "title": "真实消费才计费",
+        "text": "返点来自好友在商城的真实消费，按商品上架时设置的返佣比例结算，不来自购买虚拟份额，也不按发展人数计酬。"
+      },
+      {
+        "title": "流水可查",
+        "text": "每笔返点的商品返佣比例快照、冻结、可用和提现状态都在推广后台留痕。"
+      }
     ],
     "sections": [
-      { "title": "所谓 0 成本指什么", "body": "指平台不要求你购买服务器、训练模型、囤货或支付加盟费，不代表推广完全没有成本，也不保证收入。推广、客服、合规和时间都可能产生实际成本。" },
-      { "title": "返点来自哪里", "body": "返点来自你直接邀请的好友在商城里的真实消费，比例取自该商品上架时的设置；余额充值不产生返佣。平台不销售任何虚拟份额，也不以发展人员数量本身作为计酬依据。冻结期和提现条件以推广后台生效规则为准。" },
-      { "title": "分享者需要做什么", "body": "理解 API 产品、找到真正有需求的人、提供基础接入协助。宣传内容要真实，不承诺固定收益，不冒用上游厂商品牌。" }
+      {
+        "title": "所谓 0 成本指什么",
+        "body": "指平台不要求你购买服务器、训练模型、囤货或支付加盟费，不代表推广完全没有成本，也不保证收入。推广、客服、合规和时间都可能产生实际成本。"
+      },
+      {
+        "title": "返点来自哪里",
+        "body": "返点来自你直接邀请的好友在商城里的真实消费，比例取自该商品上架时的设置；余额充值不产生返佣。平台不销售任何虚拟份额，也不以发展人员数量本身作为计酬依据。冻结期和提现条件以推广后台生效规则为准。"
+      },
+      {
+        "title": "分享者需要做什么",
+        "body": "理解 API 产品、找到真正有需求的人、提供基础接入协助。宣传内容要真实，不承诺固定收益，不冒用上游厂商品牌。3API 同时有ChatGPT 会员线和 API 开发者线，两类人往往需求不同，值得分别说明。"
+      },
+      {
+        "title": "适合什么样的人做",
+        "body": "如果你本来就熟悉 AI 工具、平时在分享使用心得，推广计划会顺手很多。如果你完全没有相关经验，需要先花时间了解产品才能开口，反而可能得不偿失。诚实评估自己的时间和能力，再决定是否参与。"
+      }
     ],
     "faqs": [
-      { "question": "这是投资或理财吗？", "answer": "不是。这是平台商品销售的推广返点，不销售任何虚拟份额，也不承诺投资回报。" },
-      { "question": "我需要拉多少人才能提现？", "answer": "没有人数门槛、也没有档位。返点按你直接邀请的好友在商城的真实消费计算，达到最低提现金额即可申请提现。" },
-      { "question": "是否保证获得收益？", "answer": "不保证。返点取决于好友的真实消费、生效规则和你自己的推广情况。" }
+      {
+        "question": "这是投资或理财吗？",
+        "answer": "不是。这是平台商品销售的推广返点，不销售任何虚拟份额，也不承诺投资回报。"
+      },
+      {
+        "question": "我需要拉多少人才能提现？",
+        "answer": "没有人数门槛、也没有档位。返点按你直接邀请的好友在商城的真实消费计算，达到最低提现金额即可申请提现。"
+      },
+      {
+        "question": "是否保证获得收益？",
+        "answer": "不保证。返点取决于好友的真实消费、生效规则和你自己的推广情况。"
+      },
+      {
+        "question": "推广页说的两条产品线分别是什么？",
+        "answer": "一条是面向个人用户的 ChatGPT 会员服务（代充、成品号、租号），另一条是面向开发者的 AI API 接入。向不同人群推荐时，说明清楚是哪一条。"
+      }
+    ]
+  },
+  "chatgpt-recharge": {
+    "path": "/chatgpt-recharge",
+    "title": "GPT 充值与 ChatGPT 代充 - 1-3 分钟到账，不索要密码 | 3API",
+    "description": "ChatGPT Plus / Pro 代充值：支付后提交登录凭证即可开通，不用交出账号密码，1-3 分钟到账，支付宝在线支付，30 天质保。也提供成品号与租号。",
+    "keywords": [
+      "gpt充值",
+      "chatgpt代充",
+      "chatgpt plus 充值",
+      "gpt 代充",
+      "chatgpt pro 充值",
+      "chatgpt续费",
+      "gpt会员充值",
+      "chatgpt 充值"
+    ],
+    "audience": "consumer",
+    "eyebrow": "CHATGPT 会员充值",
+    "heading": "ChatGPT 充值，1-3 分钟到账，不索要密码",
+    "summary": "已有 ChatGPT 账号想续费或升级 Plus / Pro，支付后提交一段登录状态凭证即可，不用交出密码。支付后 1-3 分钟开通，30 天质保，支付宝在线支付。",
+    "primaryCta": "查看充值套餐",
+    "primaryPath": "#/plans",
+    "secondaryCta": "不想动自己账号？",
+    "secondaryPath": "/chatgpt-account",
+    "highlights": [
+      {
+        "title": "不索要密码",
+        "text": "只需要一段登录状态凭证，充值完成后你可以一键登出所有设备让凭证失效。"
+      },
+      {
+        "title": "1-3 分钟到账",
+        "text": "支付后提交凭证才开始计时，正常情况当次完成；遇官方风控客服会主动联系你。"
+      },
+      {
+        "title": "30 天质保",
+        "text": "非人为原因导致的会员中断，一个月内按服务条款处理。"
+      }
+    ],
+    "sections": [
+      {
+        "title": "充值前先分清：代充、成品号、租号",
+        "body": "三种方式对应三种情况。代充：账号还是你自己的，你提供登录状态凭证，我们负责开通，适合已经注册过 ChatGPT 的用户。成品号：我们开好的独享账号直接交付给你，账号归你，适合还没有账号或不想动现有账号的用户。租号：短期使用，按租期交付，适合只想试用一段时间的需求。选错只会多花钱，选对能省很多。"
+      },
+      {
+        "title": "代充值需要你做什么",
+        "body": "四步，全程不用懂技术。第一步，在浏览器登录你要充值的 ChatGPT 账号，确认处于已登录状态；第二步，新标签页打开 chatgpt.com/api/auth/session 这个地址；第三步，全选复制页面显示的内容；第四步，粘贴到查订单页的输入框，系统会自动识别。整个过程你不会看到自己的密码被任何人索取。"
+      },
+      {
+        "title": "登录凭证到底是什么，为什么相对安全",
+        "body": "它是一段代表你当前登录状态的会话信息，不是密码。你把它交给我们之后，我们只用它完成本次充值，不会存储，也不会用它做其他事情。充值完成后你可以在 ChatGPT 设置里一键登出所有设备，这段凭证立刻失效，等于给了一次性授权。用完后主动失效，是使用任何第三方代充都该做的动作。"
+      },
+      {
+        "title": "多久到账，为什么有时会慢",
+        "body": "正常情况下 1-3 分钟内完成。计时是从你支付后提交凭证那一刻开始的，付款本身不占用处理时间。少数情况会延迟：账号本身存在风控记录、账号地区与订阅地区不一致、或者上游服务临时繁忙。遇到这些情况客服会主动联系你说明，不需要你反复催问。"
+      },
+      {
+        "title": "支付后没提交凭证会怎样",
+        "body": "订单会一直等你，不会失效。随时打开查订单页，输入订单号和下单时填的手机号或邮箱，就能继续提交。建议支付后顺手完成凭证提交，避免忘记导致订单长期挂起。"
+      },
+      {
+        "title": "哪些情况不在质保范围内",
+        "body": "用于反向代理、号池、多人共享、批量提取 API Key 等违规场景不在质保范围内。我们也不承诺任何绕过地区限制的操作建议——这类操作本身违反上游服务条款，风险由使用者自行承担。老实说明边界，比过度承诺对你更有利。"
+      },
+      {
+        "title": "代充和官方直接订阅有什么区别",
+        "body": "官方订阅需要你在支持地区、使用合规支付方式完成注册与付款；代充是第三方帮你完成开通动作。价格上通常没有官方订阅划算，因为服务方需要覆盖操作成本和风险成本；优势在于省事、可支付宝支付、到账快。是否接受，取决于你自己权衡。"
+      }
+    ],
+    "faqs": [
+      {
+        "question": "ChatGPT 充值怎么操作？",
+        "answer": "选套餐并用支付宝支付，然后到查订单页提交登录状态凭证。提交后 1-3 分钟内完成开通。整个过程不需要你的账号密码。"
+      },
+      {
+        "question": "充值需要提供账号密码吗？",
+        "answer": "不需要。只需要一段登录状态凭证，充值完成后你可以一键登出所有设备让凭证立即失效。"
+      },
+      {
+        "question": "多久能到账？",
+        "answer": "正常 1-3 分钟，从你提交凭证时开始计时。遇官方风控或账号异常时客服会主动联系说明。"
+      },
+      {
+        "question": "支付后没提交凭证怎么办？",
+        "answer": "订单会一直等你。随时打开查订单页，输入订单号和下单时的联系方式即可继续提交。"
+      },
+      {
+        "question": "充值后账号还是我自己的吗？",
+        "answer": "是的，代充只做开通动作，账号归属不变。如果你想要账号本身归你，成品号是更合适的方式。"
+      },
+      {
+        "question": "支持哪些支付方式？",
+        "answer": "目前支持支付宝在线支付。金额较大的采购可以走对公并签合同，需要发票的联系客服。"
+      },
+      {
+        "question": "可以开发票吗？",
+        "answer": "可以。按实际支付金额开票，个人与企业均可，联系客服并提供订单号即可。"
+      },
+      {
+        "question": "质保包含什么？",
+        "answer": "非用户原因导致的会员中断，一个月内按服务条款处理。用于反向代理、号池、多人共享、批量提取 API Key 等违规场景不在质保范围内。"
+      },
+      {
+        "question": "你们是 OpenAI 官方吗？",
+        "answer": "不是。本站是独立第三方服务平台，与 OpenAI 不存在授权、代理或合作关系。我们提供的是代为充值与账号交付服务。"
+      },
+      {
+        "question": "充值会不会导致账号被封？",
+        "answer": "任何第三方代充都存在一定风险，无法承诺零风险。降低风险的做法是：充值后立即登出其他设备、不把账号借给他人、不用于违反上游条款的场景。"
+      }
+    ]
+  },
+  "chatgpt-account": {
+    "path": "/chatgpt-account",
+    "title": "ChatGPT 成品号 - 独享账号购买，交付即用 | 3API",
+    "description": "ChatGPT 成品号与独享账号交付：提供已开通 Plus / Pro 的独享账号，交付后账号归你，不索要任何原有账号信息，支持租号短期试用。",
+    "keywords": [
+      "chatgpt 成品号",
+      "chatgpt账号",
+      "gpt 账号购买",
+      "chatgpt 独享账号",
+      "chatgpt 新账号"
+    ],
+    "audience": "consumer",
+    "eyebrow": "CHATGPT 账号交付",
+    "heading": "ChatGPT 成品号，拿到手就能用",
+    "summary": "不想动自己现有账号，或者还没有 ChatGPT 账号？成品号是我们开好的独享账号，交付后归你使用，不需要提供任何原有账号信息。需要短期试用则可选租号。",
+    "primaryCta": "查看在售账号",
+    "primaryPath": "#/plans",
+    "secondaryCta": "我有账号要续费",
+    "secondaryPath": "/chatgpt-recharge",
+    "highlights": [
+      {
+        "title": "交付即归你",
+        "text": "账号交付后归你所有，不与他人共享，也不需要把现有账号交出来。"
+      },
+      {
+        "title": "无需任何凭证",
+        "text": "下单后只填接收邮箱，不涉及登录凭证，更不涉及密码。"
+      },
+      {
+        "title": "按需选租期",
+        "text": "长期使用选成品号，短期试用选租号，按实际需求付钱。"
+      }
+    ],
+    "sections": [
+      {
+        "title": "成品号适合谁",
+        "body": "三类情况：第一，你还没有 ChatGPT 账号，注册流程本身麻烦；第二，你有账号但不想绑定现有身份，担心续费影响原账号；第三，你想同时开多个号做区分使用（比如工作号和私人号）。这些场景下，直接买一个交付到你手上的成品号是最省事的。"
+      },
+      {
+        "title": "成品号和代充的区别",
+        "body": "代充是给已有账号开通会员，账号还是你自己的，账号归属和历史记录都保留。成品号是我们开好的独享账号交付给你，账号本身归你，适合没有账号或不想动现有账号的用户。两者的价格不同，因为成品号包含了账号开通成本。租号则是短期交付，到期后账号不保留。"
+      },
+      {
+        "title": "交付流程",
+        "body": "下单支付后，在查订单页提交接收邮箱，我们按订单准备账号并发到你邮箱。整个过程不需要你提供任何原有账号信息，也不会向你索要密码。收到账号后自行修改密码，这样后续使用完全由你掌控。"
+      },
+      {
+        "title": "租号怎么用",
+        "body": "租号按租期交付，适合只想短期体验一下、或者只需要完成某次特定任务的场景。租期内账号归你使用，到期后账号不保留、需要重新租赁。下单前请确认自己能接受这一点，不要按长期需求买租号。"
+      },
+      {
+        "title": "关于账号安全",
+        "body": "我们交付的是独享账号，不与他人共享。但任何账号都不应该借给第三方使用，也不应转售或用于违反上游服务条款的场景——这既可能导致账号被封，也会让质保失效。建议收到账号后第一时间修改密码。"
+      }
+    ],
+    "faqs": [
+      {
+        "question": "ChatGPT 成品号是什么？",
+        "answer": "是我们开好的独享 ChatGPT 账号，交付后归你使用。你不需要提供任何原有账号信息，下单后只填接收邮箱。"
+      },
+      {
+        "question": "成品号和代充有什么区别？",
+        "answer": "代充是给你已有的账号开通会员，账号归属不变；成品号是交付一个账号给你，账号本身归你。价格也不同，成品号包含账号开通成本。"
+      },
+      {
+        "question": "买成品号会被别人共用吗？",
+        "answer": "不会。交付的是独享账号，不与他人共享。建议收到后立即修改密码。"
+      },
+      {
+        "question": "租号和成品号怎么选？",
+        "answer": "长期使用选成品号，账号永久归你；只是短期试用选租号，按租期付费，到期账号不保留。"
+      },
+      {
+        "question": "交付后怎么修改密码？",
+        "answer": "收到账号后按正常流程登录并修改密码即可。修改后账号使用完全由你掌控。"
+      },
+      {
+        "question": "质保包含什么？",
+        "answer": "非用户原因导致的会员中断，一个月内按服务条款处理。转售、共享、用于违规场景不在质保范围内。"
+      }
+    ]
+  },
+  "chatgpt-rental": {
+    "path": "/chatgpt-rental",
+    "title": "ChatGPT 租号 - 短期使用，按租期付费 | 3API",
+    "description": "ChatGPT 租号服务：短期独享账号租赁，按租期付费，适合只想体验或完成特定任务的用户。也提供长期成品号与代充选项。",
+    "keywords": [
+      "chatgpt 租号",
+      "gpt 租号",
+      "chatgpt 短期使用",
+      "chatgpt 账号租用",
+      "chatgpt 试用"
+    ],
+    "audience": "consumer",
+    "eyebrow": "CHATGPT 账号租赁",
+    "heading": "ChatGPT 租号，短期用完就还",
+    "summary": "只想短期体验一下，或者只需要完成某次特定任务？租号按租期交付，价格低于长期成品号。但注意：到期后账号不保留，需要重新租赁。",
+    "primaryCta": "查看租号套餐",
+    "primaryPath": "#/plans",
+    "secondaryCta": "长期使用建议成品号",
+    "secondaryPath": "/chatgpt-account",
+    "highlights": [
+      {
+        "title": "价格更低",
+        "text": "短期租用成本明显低于长期购买，适合一次性需求。"
+      },
+      {
+        "title": "独享交付",
+        "text": "租期内账号由你独占使用，不与他人共享。"
+      },
+      {
+        "title": "到期不保留",
+        "text": "租期结束后账号收回，这是租号与成品号最本质的区别。"
+      }
+    ],
+    "sections": [
+      {
+        "title": "租号适合什么情况",
+        "body": "三种典型情况：第一，你一直想试ChatGPT 但不确定自己会不会长期用，先租一个月体验；第二，你有一个明确短期需求，比如帮某次作业做资料整理；第三，你想验证某个具体功能是否满足需要。共同点是需求明确且短期。"
+      },
+      {
+        "title": "租号最重要的一件事",
+        "body": "租期结束后账号会被收回，里面的聊天记录、文件和个人设置都会随之消失。所以租号期间不要往里放重要资料，也不要把它当成长期工作环境。如果你确实需要长期保存数据，成品号会更合适。"
+      },
+      {
+        "title": "租号、代充还是成品号",
+        "body": "按持有时间长短来选：一次性或几周内用完就结束，选租号；有现成账号想续费，选代充；打算长期使用并且希望账号归自己，选成品号。这是最简单的判断方法，不需要考虑其他因素。"
+      },
+      {
+        "title": "租期的费用构成",
+        "body": "租号价格按租期计算，短期租用的单价通常高于按长期购买折算的单价，因为它包含了开通和交付成本。如果你的使用时间超过租期，直接买成品号通常更划算。我们不会隐瞒这一点，你可以在下单前自行比较。"
+      },
+      {
+        "title": "账号使用注意事项",
+        "body": "租期内请按正常用途使用，不要将账号转借、共享或用于违反上游服务条款的场景。这类行为会导致提前收回账号，并且不在质保范围内。遇到问题可以直接联系客服。"
+      }
+    ],
+    "faqs": [
+      {
+        "question": "ChatGPT 租号是什么意思？",
+        "answer": "短期租用独享账号，按租期付费。到期后账号会被收回，里面的数据不会保留。"
+      },
+      {
+        "question": "租号到期后数据还在吗？",
+        "answer": "不在。租期结束后账号被收回，聊天记录、文件和个人设置都会随之消失。重要资料请不要放租号里。"
+      },
+      {
+        "question": "租号、代充、成品号怎么选？",
+        "answer": "短期一次性需求选租号；有账号想续费选代充；打算长期使用且希望账号归自己选成品号。"
+      },
+      {
+        "question": "租号到期能续租吗？",
+        "answer": "可以，但通常直接买成品号更划算。如果只是短期需求延长，续租也可以。"
+      },
+      {
+        "question": "租期内账号会被别人共用吗？",
+        "answer": "不会，租期内账号由你独占使用。"
+      },
+      {
+        "question": "租号多少钱？",
+        "answer": "价格按租期计算，具体以下单时页面显示为准。短期租用单价高于长期购买折算单价，页面会给出实际价格。"
+      }
+    ]
+  },
+  "chatgpt-for-students": {
+    "path": "/chatgpt-for-students",
+    "title": "大学生使用 GPT（ChatGPT）指南 - 论文辅助与编程作业 | 3API",
+    "description": "大学生使用 ChatGPT 指南：讲清论文辅助的合理边界、编程作业的可用方式、预算友好的 Plus 与 API 选择，以及常见问题与注意事项。",
+    "keywords": [
+      "大学生使用gpt",
+      "大学生怎么用chatgpt",
+      "学生使用gpt",
+      "写论文可以用chatgpt吗",
+      "chatgpt 学生",
+      "大学生gpt"
+    ],
+    "audience": "consumer",
+    "eyebrow": "FOR STUDENTS",
+    "heading": "大学生用 ChatGPT，先搞清能做和不能做的",
+    "summary": "学生用 ChatGPT 最需要知道的不是怎么注册，而是边界在哪、怎么用才算合规、以及预算有限时该选哪种方案。这篇把三件事讲清楚。",
+    "primaryCta": "查看会员套餐",
+    "primaryPath": "#/plans",
+    "secondaryCta": "先看使用方法教程",
+    "secondaryPath": "/chatgpt-tutorial",
+    "highlights": [
+      {
+        "title": "边界清楚",
+        "text": "辅助学习和自己代写是两回事，知道区别才能避免 academic 风险。"
+      },
+      {
+        "title": "预算友好",
+        "text": "按学生实际用量选方案，不必为用不满的订阅付费。"
+      },
+      {
+        "title": "场景具体",
+        "text": "文献梳理、代码调试、翻译润色，逐个场景讲怎么用才有效。"
+      }
+    ],
+    "sections": [
+      {
+        "title": "学生使用 ChatGPT 的三条红线",
+        "body": "第一，不直接提交AI 生成的内容当自己的作业，多数学校对此有明确检测和处罚规则。第二，不让AI 代写整篇论文，这在多数院校被视为学术不端。第三，不用它伪造实验数据或引用文献。这三条不是技术问题，是诚信问题，风险远大于收益。"
+      },
+      {
+        "title": "论文辅助的正确打开方式",
+        "body": "把ChatGPT 当成一个随时可问的研究助手，而不是代写工具。合理的用法包括：让它解释你看不懂的概念、帮你梳理文献的争议点、给你的初稿提结构建议、模拟审稿人提出质疑。这些都是提升你自己的能力，而不是替代你的能力。关键区别是：最后交付的必须是你自己读过、理解并同意的内容。"
+      },
+      {
+        "title": "编程作业怎么用",
+        "body": "先自己写一遍再看AI 的建议，这样你知道自己哪里错了。常见的有效用法是：解释报错信息、检查边界条件有没有漏、比较两种实现思路的取舍。要求它讲清思路而不是直接给最终答案——你交的是作业，不是它的输出。如果课程明确禁止使用 AI，那就不要用，这是底线。"
+      },
+      {
+        "title": "预算有限怎么选",
+        "body": "关键看你怎么用。偶尔问答、查资料，直接用免费版本通常够用。需要长期稳定对话、或要处理长文档，订阅会员会更顺。需要把模型接进自己的代码项目，API 按量计费反而更省。三者不是必须全选，按实际场景挑一到两个就够，不要为用不满的订阅付费。"
+      },
+      {
+        "title": "用好它的三个技巧",
+        "body": "第一，给足上下文：说清楚你的专业、课程水平和具体要求，答案质量会明显提升。第二，多轮追问而不是一次问到底：模型在追问中会给出更贴合的答案。第三，要求它标注不确定的地方，你再自己核实——把AI 当成一个需要交叉验证的信息源，而不是权威。"
+      },
+      {
+        "title": "常见误区",
+        "body": "一是把它当搜索引擎，事实类问题它可能编答案，必须交叉验证。二是用免费版写长文档，频繁中断反而浪费时间。三是把它当成能做全部作业的工具，能力边界被高估。把它定位成效率工具，而不是替你完成任务的东西，才是正确的期待。"
+      }
+    ],
+    "faqs": [
+      {
+        "question": "大学生用 ChatGPT 会被学校发现吗？",
+        "answer": "取决于课程和学校政策，多数学校对 AI 生成内容有检测手段。合规做法是把 AI 当研究助手，最终交付的内容必须是你自己理解并同意的。多数高校会明确禁止直接提交 AI 代写内容。"
+      },
+      {
+        "question": "写论文可以用 ChatGPT 吗？",
+        "answer": "用于辅助——解释概念、梳理文献、提修改建议、模拟审稿提问——通常没问题。直接让 AI 生成整篇论文再提交，属于学术不端，多数院校明确禁止。"
+      },
+      {
+        "question": "编程作业可以用吗？",
+        "answer": "看课程要求。多数课程允许用来查错和讨论思路，但不允许直接提交 AI 代码。有些课程明确禁止，那就不要用。判断标准是课程规定，不是你的感觉。"
+      },
+      {
+        "question": "预算有限，学生该买哪种方案？",
+        "answer": "偶尔问答用免费版；需要长文档和稳定对话再考虑会员；要把模型接进自己的代码项目，API 按量计费更省。按实际场景选，不要为用不满的订阅付费。"
+      },
+      {
+        "question": "AI 写的参考文献能直接用吗？",
+        "answer": "不能直接用。AI 生成的文献引用经常是编造的，必须逐条核实是否存在、作者和年份是否正确。虚构引文是学术不端的常见形式，风险很高。"
+      },
+      {
+        "question": "怎么用能提高效率？",
+        "answer": "给足上下文（专业、水平、具体要求）、多轮追问而非一次问完、要求它标注不确定之处并交叉验证。把它当需要验证的信息源，而不是权威。"
+      }
+    ]
+  },
+  "chatgpt-tutorial": {
+    "path": "/chatgpt-tutorial",
+    "title": "ChatGPT 使用教程 - 如何使用 GPT，从注册到上手 | 3API",
+    "description": "ChatGPT 使用教程：讲清注册登录、界面导航、核心功能、提示词写法与常见问题，帮助新手在半小时内上手使用。",
+    "keywords": [
+      "如何使用gpt",
+      "chatgpt 使用教程",
+      "chatgpt 怎么用",
+      "gpt 使用方法",
+      "chatgpt 上手指南",
+      "chatgpt 教程"
+    ],
+    "audience": "consumer",
+    "eyebrow": "GETTING STARTED",
+    "heading": "ChatGPT 使用教程，半小时上手",
+    "summary": "从注册、界面导航到提示词写法，用最短路径讲清新手真正需要知道的操作。不堆术语，只讲能立刻用上的部分。",
+    "primaryCta": "查看会员套餐",
+    "primaryPath": "#/plans",
+    "secondaryCta": "学生看这篇",
+    "secondaryPath": "/chatgpt-for-students",
+    "highlights": [
+      {
+        "title": "界面导航",
+        "text": "对话框在哪、怎么开新对话、历史记录在哪，一屏说清。"
+      },
+      {
+        "title": "提示词写法",
+        "text": "同样一个问题，问法不同结果差别很大，三点技巧立刻见效。"
+      },
+      {
+        "title": "事实要核实",
+        "text": "它可能给出看起来合理但错误的答案，知道这一点很重要。"
+      }
+    ],
+    "sections": [
+      {
+        "title": "注册和登录",
+        "body": "ChatGPT 通过邮箱或第三方账号登录。注册前先明确一点：它的服务在部分地区不可用，注册和使用都受上游条款约束。如果你在受支持的地区，直接官网注册即可；如果不在，请先了解可用性情况再决定下一步，不要盲目尝试后才发现不可用。"
+      },
+      {
+        "title": "界面导航，三处就够",
+        "body": "左边是对话列表，新开对话点左上角按钮，历史记录都在这里。中间是对话区，你的输入框在最下方，「回车」发送、「换行」插行。右边是设置，可以管理账号、订阅和数据。这一套结构所有版本都差不多，花两分钟摸清就够用了。"
+      },
+      {
+        "title": "核心功能，先用这三个",
+        "body": "第一，对话问答——这是最常用的，发消息等回复即可。第二，上传文件——可以直接拖入 PDF 或文档让它阅读和总结，注意敏感信息先删掉。第三，自定义指令——把自己常用的身份和格式要求写进去，之后每次对话都会自动带上，省去重复解释。"
+      },
+      {
+        "title": "提示词的三点写法",
+        "body": "第一，给足上下文：说清楚你的专业水平、背景知识和具体要求，否则答案会很泛。第二，多轮追问：不要指望一次问到底，先问一个方向，再逐步细化。第三，要求它标出不确定的地方：加一句「不确定的地方请明确说明」，能显著降低你被误导的概率。这三点做到位，答案质量会有明显差别。"
+      },
+      {
+        "title": "它会答错，这一点必须知道",
+        "body": "模型可能给出看起来合理但完全错误的答案，尤其是事实、数字、文献引用这类内容。正确的用法是：把它当作一个速度快、覆盖面广但需要复核的助手，涉及事实的部分务必用其他渠道交叉验证。这不是否定它的价值，而是正确使用它的前提。"
+      },
+      {
+        "title": "会员和免费版的区别",
+        "body": "免费版足以应付日常问答和简单写作。会员主要在几方面更好：高峰期不用排队、长文档处理上限更高、对话记忆更长、以及部分高级功能可用。如果你的使用只是偶尔问答和写写文案，免费版完全够用，不必为用不满的订阅付费。"
+      }
+    ],
+    "faqs": [
+      {
+        "question": "ChatGPT 怎么用？",
+        "answer": "注册登录后，在中间的对话框输入问题按回车发送就能开始。想提高效果，给足上下文、多轮追问、让它标注不确定之处。剩下的功能可以边用边发现。"
+      },
+      {
+        "question": "ChatGPT 怎么注册？",
+        "answer": "通过官网邮箱或第三方账号注册。需要注意的是服务有地区可用性限制，请先确认你所在地区是否在支持范围内。"
+      },
+      {
+        "question": "免费版够用吗？",
+        "answer": "偶尔问答和简单写作够用。如果需要长文档处理、高峰期不排队或更长对话记忆，才需要考虑会员。"
+      },
+      {
+        "question": "为什么同一个问题问两次答案不一样？",
+        "answer": "模型输出有随机性，且每次上下文不同。对需要稳定答案的问题，可以用更明确的提示词或追问来收敛。"
+      },
+      {
+        "question": "它给的答案准确吗？",
+        "answer": "不保证。事实、数字、文献引用这类内容可能出错，务必用其他渠道交叉验证。"
+      },
+      {
+        "question": "怎么写好提示词？",
+        "answer": "三点：给足上下文（专业、水平、具体要求）、多轮追问逐步细化、要求它标出不确定的地方。做到这三点，答案质量会明显不同。"
+      }
+    ]
+  },
+  "gpt-in-china": {
+    "path": "/gpt-in-china",
+    "title": "中国大陆如何使用 GPT（ChatGPT）- 可用性说明与合规方案 | 3API",
+    "description": "中国大陆使用 ChatGPT 的可用性说明：讲清地区可用性事实、官方订阅与 API 计费的差异、可行的合规方案，以及为什么不建议代充。",
+    "keywords": [
+      "中国大陆如何使用gpt",
+      "gpt 国内使用",
+      "chatgpt 国内",
+      "chatgpt 被封怎么办",
+      "国内怎么用chatgpt"
+    ],
+    "audience": "consumer",
+    "eyebrow": "CHATGPT 地区可用性",
+    "heading": "中国大陆如何用 ChatGPT：先看清事实",
+    "summary": "ChatGPT 官方服务有明确的地区可用性政策，中国大陆不在支持范围内。这篇讲清事实、不提供规避方法，并给出合规可行的替代路径。",
+    "primaryCta": "查看 API 接入方案",
+    "primaryPath": "/api-relay",
+    "secondaryCta": "看会员服务说明",
+    "secondaryPath": "/chatgpt-recharge",
+    "highlights": [
+      {
+        "title": "说清事实",
+        "text": "官方服务有地区可用性政策，这是事实陈述，不需要绕圈子。"
+      },
+      {
+        "title": "不提供绕行",
+        "text": "我们不提供规避地区限制的操作方法，也不以此为卖点。"
+      },
+      {
+        "title": "给出可行路径",
+        "text": "在合规前提下，AI 能力仍然有多个可用获取方式。"
+      }
+    ],
+    "sections": [
+      {
+        "title": "先说清楚事实",
+        "body": "ChatGPT 由 OpenAI 提供，其服务有明确的地区可用性政策，中国大陆不在官方支持范围内。这不是技术故障，而是服务方的运营策略。因此在中国大陆无法通过正常渠道注册和订阅官方服务——这是客观事实，任何声称能绕过这一点的说法都值得警惕。"
+      },
+      {
+        "title": "为什么不提供绕行方法",
+        "body": "具体原因有三个：一是这些方法本身违反上游服务条款，使用即违规，账号随时可能被封且不保证退款；二是网络服务的实际使用效果无法保证，所谓方案往往不稳定；三是很多以此为名的服务在二次收费或夹带其他风险。我们更倾向于把可行且稳定的东西讲清楚，而不是提供一个随时会失效的方法。"
+      },
+      {
+        "title": "合规可行的三条路径",
+        "body": "第一，如果你的实际需求是把 AI 接入程序、IDE 或自动化流程，使用国内可合法获得的模型 API 服务是更稳妥的方案，这类服务在境内合规运营。第二，如果你需要模型能力来做具体工作，也可以考虑境内合规的大模型产品，它们在中文和本地场景上往往更有优势。第三，如果你在海外或港澳等官方支持地区，按当地规则使用官方服务是最直接的方式。"
+      },
+      {
+        "title": "如果你在支持地区，如何开通会员",
+        "body": "在官方支持地区，你可以通过官网直接注册并订阅 Plus / Pro，流程最简单、权益最完整、售后走官方渠道。这种情况下没有必要通过第三方，第三方存在的唯一价值是省事，但代价是失去官方保障。"
+      },
+      {
+        "title": "账号异常了怎么申诉",
+        "body": "如果账号被限制或封禁，正确的处理方式是走官方申诉渠道，而不是寻找第三方解封。第三方声称能解封的，基本都不可信——他们既无法真正影响官方判定，也可能在过程中骗取你的凭证。需要提醒的是，任何要求你交出账号密码或登录凭证的「解封服务」，都是明确的诈骗信号。"
+      },
+      {
+        "title": "把这件事想清楚再决定",
+        "body": "在国内想用上ChatGPT，本质上是在用第三方渠道获得本地区不直接提供的服务。你需要接受两个事实：一是任何方案都有失效风险；二是服务条款层面存在不确定性。清楚这两点之后再做决定，比冲动购买后再后悔要好。信息透明比价格便宜更重要。"
+      }
+    ],
+    "faqs": [
+      {
+        "question": "中国大陆能不能用 ChatGPT？",
+        "answer": "ChatGPT 官方服务有地区可用性政策，中国大陆不在支持范围内，因此无法通过正常渠道注册订阅。这是服务方的运营策略，不是技术问题。"
+      },
+      {
+        "question": "有没有可以用的方法？",
+        "answer": "我们不提供规避地区限制的方法，因为这些做法违反上游服务条款且不保证稳定。更可行的是：把 AI 接入程序用国内合规的模型 API 服务，或直接使用境内合规的大模型产品。"
+      },
+      {
+        "question": "为什么你们还提供会员服务？",
+        "answer": "服务面向的是具备合规支付与使用条件的场景。我们不承诺规避地区限制，也不以此为卖点，页面信息建议你自行判断是否接受。"
+      },
+      {
+        "question": "ChatGPT 账号被封了怎么申诉？",
+        "answer": "应走官方申诉渠道。任何声称能第三方解封的都不可信；任何要求你交出密码或登录凭证的「解封服务」都是诈骗信号。"
+      },
+      {
+        "question": "国内想用 AI 能力，还有什么选择？",
+        "answer": "如果需求是把 AI 接入程序，使用境内合规的模型 API 服务更稳妥；如果需求是中文写作和日常处理，境内合规的大模型产品在本地场景上往往更有优势。"
+      },
+      {
+        "question": "在支持地区为什么不直接买官方订阅？",
+        "answer": "官方订阅流程最简单、权益最完整、售后有官方保障。第三方存在的唯一价值是省事，代价是失去官方保障。"
+      }
     ]
   }
 }

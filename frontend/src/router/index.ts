@@ -125,7 +125,46 @@ const routes: RouteRecordRaw[] = [
     path: '/compute-company',
     name: 'ComputeCompanyPublic',
     component: () => import('@/views/public/SeoLandingView.vue'),
-    meta: { requiresAuth: false, title: '3API 推广计划', seoKey: 'compute-company' }
+    meta: { requiresAuth: false, title: '3API推广计划', seoKey: 'compute-company' }
+  },
+  // ==================== ChatGPT 会员线落地页（面向个人用户） ====================
+  // 与上方 API 开发者线并存：两条产品线独立计费、独立交付（方案 A 双线并行）。
+  // audience: 'consumer' 的页面主 CTA 指向首页套餐区，而非 API 注册页。
+  {
+    path: '/chatgpt-recharge',
+    name: 'ChatGptRecharge',
+    component: () => import('@/views/public/SeoLandingView.vue'),
+    meta: { requiresAuth: false, title: 'ChatGPT 充值 - 代充1-3 分钟到账，不索要密码', seoKey: 'chatgpt-recharge' }
+  },
+  {
+    path: '/chatgpt-account',
+    name: 'ChatGptAccount',
+    component: () => import('@/views/public/SeoLandingView.vue'),
+    meta: { requiresAuth: false, title: 'ChatGPT 成品号 - 独享账号交付，交付即归你', seoKey: 'chatgpt-account' }
+  },
+  {
+    path: '/chatgpt-rental',
+    name: 'ChatGptRental',
+    component: () => import('@/views/public/SeoLandingView.vue'),
+    meta: { requiresAuth: false, title: 'ChatGPT 租号 - 短期使用，按租期付费', seoKey: 'chatgpt-rental' }
+  },
+  {
+    path: '/chatgpt-for-students',
+    name: 'ChatGptForStudents',
+    component: () => import('@/views/public/SeoLandingView.vue'),
+    meta: { requiresAuth: false, title: '大学生使用 ChatGPT 怎么选 - 论文与编程指南', seoKey: 'chatgpt-for-students' }
+  },
+  {
+    path: '/chatgpt-tutorial',
+    name: 'ChatGptTutorial',
+    component: () => import('@/views/public/SeoLandingView.vue'),
+    meta: { requiresAuth: false, title: 'ChatGPT 使用教程 - 从注册到上手', seoKey: 'chatgpt-tutorial' }
+  },
+  {
+    path: '/gpt-in-china',
+    name: 'GptInChina',
+    component: () => import('@/views/public/SeoLandingView.vue'),
+    meta: { requiresAuth: false, title: '中国大陆如何用 ChatGPT - 可用性说明与合规方案', seoKey: 'gpt-in-china' }
   },
   {
     path: '/login',
