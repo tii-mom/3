@@ -1,11 +1,20 @@
 import { defineConfig, loadEnv, Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import checker from 'vite-plugin-checker'
-import { resolve } from 'path'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { resolve, dirname } from 'path'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 import seoPages from './src/content/seo-pages.json'
 import homeFaq from './src/content/home-faq.json'
+import {
+  fulfillmentHint,
+  fulfillmentLabel,
+  formatPrice,
+  loadCatalog,
+  productSlug,
+  type CatalogCategory,
+} from './src/utils/shopCatalog'
+import type { PublicProduct } from './src/api/publicShop'
 
 const siteUrl = 'https://3api.shop'
 
@@ -70,6 +79,10 @@ function renderSeoBody(page: SeoPage): string {
     .slice(0, 6)
     .map((item) => `<a href="${item.path}"><strong>${escapeHtml(item.label)}</strong><span>${escapeHtml(item.text)}</span></a>`)
     .join('')
+  // 类目页专用：内链到该类目下的在售商品页，把类目权重分给商品页。
+  const items = page.catalogItems?.length
+    ? `<section class="items"><h2>在售商品</h2><ul>${page.catalogItems.map((item) => `<li><a href="${item.path}">${escapeHtml(item.label)}</a><span>${escapeHtml(item.price)}</span></li>`).join('')}</ul></section>`
+    : ''
   // 消费者线页面的主CTA 指向首页套餐锚点；API 线指向注册页。
   const primaryHref = page.primaryPath || '/register'
   // 底部CTA 与页脚按产品线切换，避免会员页出现"用一个密钥开始调用"这类错配文案。
@@ -82,10 +95,10 @@ function renderSeoBody(page: SeoPage): string {
   const footerNote = page.audience === 'consumer'
     ? '独立第三方 ChatGPT 会员与 AI API 服务平台'
     : '独立第三方 AI API 接入平台'
-  return `<div id="seo-snapshot"><header><a href="/">3API</a><nav>${nav}</nav></header><main><p class="eyebrow">${escapeHtml(page.eyebrow)}</p><h1>${escapeHtml(page.heading)}</h1><p class="summary">${escapeHtml(page.summary)}</p><a class="cta" href="${primaryHref}">${escapeHtml(page.primaryCta)}</a><div class="highlights">${highlights}</div><div class="content">${sections}</div><section class="faq"><h2>常见问题</h2>${faqs}</section><section class="final"><h2>${escapeHtml(finalTitle)}</h2><p>${escapeHtml(finalBody)}</p><a class="cta" href="${finalHref}">${escapeHtml(finalCta)}</a></section><section class="related"><h2>相关指南</h2>${related}</section></main><footer>3API · ${escapeHtml(footerNote)}</footer></div>`
+  return `<div id="seo-snapshot"><header><a href="/">3API</a><nav>${nav}</nav></header><main><p class="eyebrow">${escapeHtml(page.eyebrow)}</p><h1>${escapeHtml(page.heading)}</h1><p class="summary">${escapeHtml(page.summary)}</p><a class="cta" href="${primaryHref}">${escapeHtml(page.primaryCta)}</a><div class="highlights">${highlights}</div>${items}<div class="content">${sections}</div><section class="faq"><h2>常见问题</h2>${faqs}</section><section class="final"><h2>${escapeHtml(finalTitle)}</h2><p>${escapeHtml(finalBody)}</p><a class="cta" href="${finalHref}">${escapeHtml(finalCta)}</a></section><section class="related"><h2>相关指南</h2>${related}</section></main><footer>3API · ${escapeHtml(footerNote)}</footer></div>`
 }
 
-const snapshotStyle = `<style id="seo-snapshot-style">#seo-snapshot{font-family:system-ui,-apple-system,"PingFang SC",sans-serif;max-width:1120px;margin:auto;padding:24px;color:#171717}#seo-snapshot header{display:flex;justify-content:space-between;gap:24px;padding:12px 0;border-bottom:1px solid #ddd}#seo-snapshot nav{display:flex;gap:18px;flex-wrap:wrap}#seo-snapshot a{color:#b94300}#seo-snapshot main{padding:72px 0}#seo-snapshot .eyebrow{font-size:12px;color:#c84d0b}#seo-snapshot h1{font-size:clamp(40px,7vw,72px);line-height:1.1;max-width:900px}#seo-snapshot .summary{font-size:19px;line-height:1.7;max-width:780px}#seo-snapshot .cta{display:inline-block;margin:20px 0 50px;padding:13px 20px;background:#e85d11;color:white;text-decoration:none}.highlights{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#ccc}.highlights article{padding:24px;background:#fff}.content{margin-top:70px}.content section,.faq details{padding:24px 0;border-top:1px solid #ddd}.content p,.faq p,.related span,.final p{line-height:1.7;color:#555}.related{margin-top:70px;padding-top:24px;border-top:1px solid #ddd}.related a{display:block;margin:14px 0}.related strong{display:block;color:#171717}.related span{display:block}.final{margin-top:70px;padding:40px;background:#e7ff64;border:1px solid #171717}.final h2{font-size:32px;line-height:1.2;margin:0 0 12px}.final .cta{margin-bottom:0}@media(max-width:700px){#seo-snapshot header{display:block}#seo-snapshot nav{margin-top:16px}.highlights{grid-template-columns:1fr}.final{padding:24px}}</style>`
+const snapshotStyle = `<style id="seo-snapshot-style">#seo-snapshot{font-family:system-ui,-apple-system,"PingFang SC",sans-serif;max-width:1120px;margin:auto;padding:24px;color:#171717}#seo-snapshot header{display:flex;justify-content:space-between;gap:24px;padding:12px 0;border-bottom:1px solid #ddd}#seo-snapshot nav{display:flex;gap:18px;flex-wrap:wrap}#seo-snapshot a{color:#b94300}#seo-snapshot main{padding:72px 0}#seo-snapshot .eyebrow{font-size:12px;color:#c84d0b}#seo-snapshot h1{font-size:clamp(40px,7vw,72px);line-height:1.1;max-width:900px}#seo-snapshot .summary{font-size:19px;line-height:1.7;max-width:780px}#seo-snapshot .cta{display:inline-block;margin:20px 0 50px;padding:13px 20px;background:#e85d11;color:white;text-decoration:none}.highlights{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#ccc}.highlights article{padding:24px;background:#fff}.content{margin-top:70px}.content section,.faq details{padding:24px 0;border-top:1px solid #ddd}.content p,.faq p,.related span,.final p{line-height:1.7;color:#555}.related{margin-top:70px;padding-top:24px;border-top:1px solid #ddd}.related a{display:block;margin:14px 0}.related strong{display:block;color:#171717}.related span{display:block}.items{margin-top:56px;padding:28px;background:#fff;border:1px solid #ddd}.items h2{margin:0 0 20px;font-size:26px}.items ul{list-style:none;margin:0;padding:0}.items li{display:flex;justify-content:space-between;gap:20px;padding:14px 0;border-top:1px solid #eee}.items li:first-child{border-top:0}.items span{color:#555;white-space:nowrap}.final{margin-top:70px;padding:40px;background:#e7ff64;border:1px solid #171717}.final h2{font-size:32px;line-height:1.2;margin:0 0 12px}.final .cta{margin-bottom:0}@media(max-width:700px){#seo-snapshot header{display:block}#seo-snapshot nav{margin-top:16px}.highlights{grid-template-columns:1fr}.final{padding:24px}}</style>`
 
 function renderStructuredData(page: SeoPage | null): string {
   const organization = {
@@ -185,11 +198,184 @@ function withSeoSnapshot(html: string, page: SeoPage): string {
   return output.replace('<div id="app"></div>', `<div id="app">${renderSeoBody(page)}</div>`)
 }
 
+/** 类目页与商品详情页复用同一套 SEO 页结构，因此直接产出 SeoPage 形状的对象。 */
+function catalogSeoPage(input: {
+  path: string
+  title: string
+  description: string
+  keywords: string[]
+  eyebrow: string
+  heading: string
+  summary: string
+  primaryCta: string
+  primaryPath: string
+  secondaryCta: string
+  secondaryPath: string
+  highlights: { title: string; text: string }[]
+  sections: { title: string; body: string }[]
+  faqs: { question: string; answer: string }[]
+  /** 类目页用：内链到在售商品页 */
+  catalogItems?: { path: string; label: string; price: string }[]
+}): SeoPage {
+  return {
+    ...input,
+    audience: 'consumer',
+    secondaryPath: input.secondaryPath,
+  } as SeoPage
+}
+
+/** 类目页：把该类目下全部在售 SKU 列出，价格实时来自公开接口。 */
+function buildCategoryPage(category: CatalogCategory, categoryPath: string): SeoPage {
+  const products = category.products
+  const priceMin = Math.min(...products.map((p) => p.price_cny_minor))
+  const priceMax = Math.max(...products.map((p) => p.price_cny_minor))
+  const priceText = priceMin === priceMax ? formatPrice(priceMin) : `${formatPrice(priceMin)} - ${formatPrice(priceMax)}`
+
+  const sections = [
+    {
+      title: `${category.label}在售商品一览`,
+      body: `本页列出当前在售的 ${products.length} 款${category.label}，价格区间 ${priceText}。价格与库存以下单时页面显示为准，标注为「已售」的历史数据仅供参考，不构成报价。`,
+    },
+    ...(category.blurb
+      ? [{ title: '这个类目适合谁', body: category.blurb }]
+      : []),
+    {
+      title: '怎么选',
+      body: `同样是${category.label}，价格差异通常来自额度大小、交付方式与质保期。下单前先确认三件事：需要多少额度、是否需要质保、希望多久到账。短周期试用选低价位，长期使用不必为短期优惠多付钱。`,
+    },
+    {
+      title: '下单流程',
+      body: '选商品 → 支付宝支付 → 提交交付信息 → 等待交付。全程不需要把账号密码交给他人；代充类只需一段登录状态凭证，充值完成后可一键登出所有设备让凭证失效。',
+    },
+  ]
+
+  const faqs = [
+    {
+      question: `${category.label}的价格怎么算？`,
+      answer: `本页在售价区间为 ${priceText}。实际价格以下单页面显示为准，不同额度与质保组合会直接影响最终金额。`,
+    },
+    {
+      question: '下单后多久能到账？',
+      answer: '代充类正常 1-3 分钟，从你提交登录状态凭证时开始计时；成品号与租号由客服人工交付，下单后会主动联系说明进度。',
+    },
+    {
+      question: '需要提供账号密码吗？',
+      answer: '不需要。代充只需一段登录状态凭证，成品号与租号只需接收邮箱。我们不会索要密码。',
+    },
+    {
+      question: '质保包含什么？',
+      answer: '非用户原因导致的服务中断，一个月内按服务条款处理。转售、共享或用于违反上游条款的场景不在质保范围内。',
+    },
+    {
+      question: '你们是 OpenAI 官方吗？',
+      answer: '不是。本站是独立第三方服务平台，与 OpenAI 不存在授权、代理或合作关系。',
+    },
+  ]
+
+  return catalogSeoPage({
+    path: categoryPath,
+    title: `${category.label} - 价格一览与下单说明 | 3API`,
+    description: `${category.label}在售商品一览：${priceText}，${products.length} 款可选。支付宝支付，支付后 1-3 分钟到账，全程不索要账号密码，30 天质保。`,
+    keywords: [category.label, `${category.label}价格`, `${category.label}购买`, `${category.label}多少钱`, 'chatgpt 会员'],
+    eyebrow: category.label.toUpperCase(),
+    heading: `${category.label}：在售商品与下单说明`,
+    summary: `${category.blurb || category.label}。本页共 ${products.length} 款在售，价格区间 ${priceText}，支付宝在线支付，支付后 1-3 分钟到账。`,
+    primaryCta: '查看套餐',
+    primaryPath: '#/plans',
+    secondaryCta: '了解代充流程',
+    secondaryPath: '/chatgpt-recharge',
+    highlights: [
+      { title: `${products.length} 款在售`, text: `额度与质保组合可选，价格区间 ${priceText}。` },
+      { title: '1-3 分钟到账', text: '支付宝支付，提交凭证后开始计时，正常当次完成。' },
+      { title: '不索要密码', text: '代充只需登录状态凭证，充值后可一键登出让凭证失效。' },
+    ],
+    catalogItems: products.map((product) => ({
+      path: `/p/${productSlug(category.slug, product.id)}`,
+      label: product.name,
+      price: formatPrice(product.price_cny_minor),
+    })),
+    sections,
+    faqs,
+  })
+}
+
+/** 商品详情页：价格、交付方式与质保说明结构化，落地「购买 X」类长尾词。 */
+function buildProductPage(
+  category: CatalogCategory,
+  product: PublicProduct,
+  productPath: string,
+): SeoPage {
+  const price = formatPrice(product.price_cny_minor)
+  const original = product.original_price_cny_minor > product.price_cny_minor
+    ? formatPrice(product.original_price_cny_minor)
+    : ''
+  const siblings = category.products.filter((p) => p.id !== product.id).slice(0, 4)
+
+  const highlights = [
+    { title: '当前售价', text: `${price}${original ? `（原价 ${original}）` : ''}，以下单页面显示为准。` },
+    { title: '交付方式', text: `${fulfillmentLabel(product.fulfillment_mode)}：${fulfillmentHint(product.fulfillment_mode)}。` },
+    { title: '支付与质保', text: '支付宝在线支付；非用户原因导致的服务中断，一个月内按服务条款处理。' },
+  ]
+
+  const sections = [
+    {
+      title: `${product.name} 是什么`,
+      body: `${product.description || product.name}。属于${category.label}类目，${fulfillmentHint(product.fulfillment_mode)}。价格为 ${price}${original ? `，原价 ${original}` : ''}。`,
+    },
+    {
+      title: '怎么下单',
+      body: '选商品 → 支付宝支付 → 提交交付信息 → 等待交付。代充类需要你在登录状态下复制一段凭证，不涉及密码；成品号与租号只需提供接收邮箱，下单后由客服人工处理。',
+    },
+    {
+      title: '到账时间与售后',
+      body: '代充类正常 1-3 分钟，从提交凭证时开始计时；人工交付类由客服按顺序处理。遇官方风控或账号异常，客服会主动联系说明，不需要反复催问。售后通过 QQ 客服对接。',
+    },
+    {
+      title: '购买前须知',
+      body: '本站为独立第三方服务平台，不是 OpenAI 官方。账号不要借给他人使用，也不要用于违反上游服务条款的场景——这既可能导致服务中断，也会让质保失效。本站的会员服务面向具备合规支付与使用条件的场景，不承诺规避地区限制。',
+    },
+    ...(siblings.length
+      ? [
+          {
+            title: '同类其他选择',
+            body: `如果你想对比其他规格，${category.label}类目下还有：${siblings.map((p) => `${p.name}（${formatPrice(p.price_cny_minor)}）`).join('、')}。额度与质保不同会直接影响价格，按实际需求选即可。`,
+          },
+        ]
+      : []),
+  ]
+
+  const faqs = [
+    { question: `${product.name} 多少钱？`, answer: `当前售价 ${price}${original ? `，原价 ${original}` : ''}。价格以下单页面显示为准。` },
+    { question: `买 ${product.name} 需要提供账号密码吗？`, answer: `不需要。${fulfillmentHint(product.fulfillment_mode)}，我们不会索要密码。` },
+    { question: `${product.name} 多久能到账？`, answer: `代充类正常 1-3 分钟（从提交凭证时计时）；${fulfillmentLabel(product.fulfillment_mode)}由客服人工处理，下单后主动联系说明进度。` },
+    { question: '有质保吗？', answer: '非用户原因导致的服务中断，一个月内按服务条款处理。转售、共享或用于违规场景不在质保范围内。' },
+    { question: '可以开发票吗？', answer: '可以。按实际支付金额开票，个人与企业均可，联系客服并提供订单号即可。' },
+  ]
+
+  return catalogSeoPage({
+    path: productPath,
+    title: `${product.name} - ${price} | 3API`,
+    description: `${product.name}：${price}，${fulfillmentLabel(product.fulfillment_mode)}。支付宝支付，不索要账号密码，1-3 分钟到账，30 天质保。${category.label}。`,
+    keywords: [product.name, `${category.label}价格`, `买 ${product.name}`, `${category.label}多少钱`, 'chatgpt 会员'],
+    eyebrow: category.label.toUpperCase(),
+    heading: product.name,
+    summary: `${product.description || product.name}。${fulfillmentHint(product.fulfillment_mode)}，当前售价 ${price}，支付宝支付。`,
+    primaryCta: '查看套餐',
+    primaryPath: '#/plans',
+    secondaryCta: '了解代充流程',
+    secondaryPath: '/chatgpt-recharge',
+    highlights,
+    sections,
+    faqs,
+  })
+}
+
 function generateSeoFiles(): Plugin {
   return {
     name: 'generate-seo-files',
     apply: 'build',
-    closeBundle() {
+    // 商品类目页/详情页需要拉取线上 SKU，故必须异步；closeBundle 本身支持 async。
+    async closeBundle() {
       const outDir = resolve(__dirname, '../backend/internal/web/dist')
       const indexPath = resolve(outDir, 'index.html')
       const baseHtml = readFileSync(indexPath, 'utf8')
@@ -201,16 +387,43 @@ function generateSeoFiles(): Plugin {
       Object.values(seoPages).forEach((page) => {
         writeFileSync(resolve(outDir, `${page.path.slice(1)}.html`), withSeoSnapshot(baseHtml, page))
       })
+
+      // 程序化 SEO 商城页：把在售 SKU 变成搜索引擎可见的静态页。
+      // /shop 本身仍需登录且被 robots 禁抓，所以另开 /c/<类目> 与 /p/<类目>-<id>。
+      // 拉数失败时降级（只保留原有落地页），绝不阻塞前端构建。
+      const catalog = await loadCatalog()
+      const catalogUrls: string[] = []
+      if (!catalog.degraded) {
+        for (const category of catalog.categories) {
+          if (category.products.length === 0) continue
+          const categoryPath = `/c/${category.slug}`
+          const categoryFile = resolve(outDir, `${categoryPath.slice(1)}.html`)
+          mkdirSync(dirname(categoryFile), { recursive: true })
+          writeFileSync(categoryFile, withSeoSnapshot(baseHtml, buildCategoryPage(category, categoryPath)))
+          catalogUrls.push(categoryPath)
+
+          for (const product of category.products) {
+            const productPath = `/${productSlug(category.slug, product.id)}`
+            const productFile = resolve(outDir, `${productPath.slice(1)}.html`)
+            mkdirSync(dirname(productFile), { recursive: true })
+            writeFileSync(productFile, withSeoSnapshot(baseHtml, buildProductPage(category, product, productPath)))
+            catalogUrls.push(productPath)
+          }
+        }
+      } else {
+        this.warn('[seo] 商品目录拉取失败，跳过程序化商城页生成（不阻塞构建）')
+      }
+
       // lastmod 反映内容真实更新时间，而非每次构建的当天日期。
       // 全部页面共用 build 当天作为 lastmod 会让 Google 认为全站在持续变动，
       // 反而降低对 lastmod 的信任度（Google 会交叉验证内容是否真的变了）。
-      // 消费者线落地页是本轮新增内容，用 git 最后提交时间更接近真实；
       // 查不到提交历史时回退到构建日期。
       const lastCommitDate = resolveLastCommitDate()
-      const urls = ['/', ...Object.values(seoPages).map((page) => page.path)]
-      const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((path) => `  <url><loc>${new URL(path, siteUrl)}</loc><lastmod>${lastCommitDate}</lastmod><changefreq>weekly</changefreq><priority>${path === '/' ? '1.0' : (path.startsWith('/chatgpt-') || path === '/gpt-in-china' ? '0.9' : '0.8')}</priority></url>`).join('\n')}\n</urlset>\n`
+      const urls = ['/', ...Object.values(seoPages).map((page) => page.path), ...catalogUrls]
+      const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((path) => `  <url><loc>${new URL(path, siteUrl)}</loc><lastmod>${lastCommitDate}</lastmod><changefreq>${catalogUrls.includes(path) ? 'daily' : 'weekly'}</changefreq><priority>${path === '/' ? '1.0' : (path.startsWith('/chatgpt-') || path === '/gpt-in-china' ? '0.9' : (catalogUrls.includes(path) ? '0.8' : '0.7'))}</priority></url>`).join('\n')}\n</urlset>\n`
       writeFileSync(resolve(outDir, 'sitemap.xml'), sitemap)
-      writeFileSync(resolve(outDir, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /console\nDisallow: /dashboard\nDisallow: /keys\nDisallow: /usage\nDisallow: /profile\nDisallow: /login\nDisallow: /register\nDisallow: /purchase\nDisallow: /shop\nDisallow: /orders\nDisallow: /payment\nSitemap: ${siteUrl}/sitemap.xml\n`)
+      // /shop 与 /orders 等仍需登录，保持禁抓；新增的 /c 与 /p 是公开静态页，明确 Allow。
+      writeFileSync(resolve(outDir, 'robots.txt'), `User-agent: *\nAllow: /\nAllow: /c/\nAllow: /p/\nDisallow: /admin/\nDisallow: /console\nDisallow: /dashboard\nDisallow: /keys\nDisallow: /usage\nDisallow: /profile\nDisallow: /login\nDisallow: /register\nDisallow: /purchase\nDisallow: /orders\nDisallow: /payment\nSitemap: ${siteUrl}/sitemap.xml\n`)
     },
   }
 }

@@ -166,6 +166,22 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/public/SeoLandingView.vue'),
     meta: { requiresAuth: false, title: '中国大陆如何用 ChatGPT - 可用性说明与合规方案', seoKey: 'gpt-in-china' }
   },
+  // ==================== 程序化商城页 ====================
+  // /c/<类目> 与 /p/<类目>-<id> 由 vite 构建期静态生成（爬虫拿到的是完整 HTML），
+  // 这两条路由负责用户从站内点击进入时的客户端渲染，避免落到 404。
+  // 订单与支付仍走原有登录态链路，这里只承载「看商品」这一层浏览行为。
+  {
+    path: '/c/:slug',
+    name: 'ShopCategorySeo',
+    component: () => import('@/views/public/ShopCatalogView.vue'),
+    meta: { requiresAuth: false, title: '商品分类' }
+  },
+  {
+    path: '/p/:slug',
+    name: 'ShopProductSeo',
+    component: () => import('@/views/public/ShopCatalogView.vue'),
+    meta: { requiresAuth: false, title: '商品详情' }
+  },
   {
     path: '/login',
     name: 'Login',
