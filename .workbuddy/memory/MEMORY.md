@@ -5,6 +5,13 @@
 ## 部署拓扑
 - 前端 `3api.shop`：push main 改 `frontend/**`、`docs/legal/**` 或 pages-deploy.yml → 自动发（push 前必须确认）。
 - 后端镜像：push 触发 deploy.yml build-and-push，**只产镜像不上线**；投产必须手动 `production-preflight.yml` → `deploy.yml`（同一 digest）。
+- ⚠️ **两个域各供一份前端**：`3api.shop`（Cloudflare Pages，随 push 自动发）与 `api.3api.shop/` 根路径（后端内嵌 `backend/internal/web/dist`，**只随后端镜像投产更新**）。只发前端时两者会不一致——直接访问 API 域会看到旧版 SPA。
+
+## ⛔ GitHub Actions 计费阻塞（2026-10-16 23:12 起，需用户处理）
+- 症状：任何 workflow 的 job 都"was not started"，报 `recent account payments have failed or your spending limit needs to be increased`（run 4~13 秒即失败，日志为空）。
+- 影响：CI / Security Scan / pages-deploy / docker build / preflight / deploy **全部无法启动**——推前端也不会自动发 Cloudflare Pages。
+- 判定方法：`gh run view <id> --log-failed` 为空 + 注解里出现上面那句 = 计费问题，**不是代码问题**，别去改 workflow。
+- 恢复：用户在 GitHub Settings → Billing & plans 处理失败付款或提高 spending limit；恢复后照常派发即可。期间只能做本地验证与写文档（文档提交务必带 `[skip ci]`）。
 
 ## 前端约定
 - `document.title` 唯一写入者 = App.vue `resolveRouteDocumentTitle`（走 `titleKey`，先写不可覆盖）；`utils/seo.ts` 只对首页/SEO 页写 title。
@@ -44,6 +51,8 @@
 ## 本机工具坑
 - `grep` 不支持 `\|` 用 `grep -E`；zsh 通配符加引号；优先内置 Grep。
 - ⚠️ 同轮同文件连发多个 Edit 会**静默丢改**（仍报 success）——改完 Grep/typecheck 复核；大文件一轮一处。
+- ⚠️ **`vite.config.ts` 不得 `import` 任何 `./src/*` 模块**（2026-10-16 踩过，CI 报 TS2307/TS6307）：`vite.config.ts` 属 `tsconfig.node.json` 的编译范围（`include` 只有它自己），而 import 连**类型**都会被追踪，于是整棵 src 被拉进该 project → `Project must list all files or use an 'include' pattern`。需要类型/工具函数就**内联在 vite.config.ts 里**。`import ... from './src/content/*.json'` 不受影响（JSON 无类型追踪，CI 一直通过）。本地验：`npx tsc -p tsconfig.node.json --noEmit` + `npx vue-tsc -b`。
+- ⚠️ **别用 `as T` 断言掩盖类型缺失**：`as` 会把对象上多出来的字段静默抹掉，导致后续读取该字段时报TS2339。应该用交叉类型 `type X = Base & { extra?: ... }`。
 - `corepack pnpm`。缺失静态文件 SPA 回落 200+text/html，复核资源须校验 content_type。
 - **表单密集型 admin 页不要套 `TablePageLayout`**：其 `.table-scroll-container` 是 `overflow-hidden` + 固定高度（为单张表格设计），多卡片表单会被裁切、用户滚不动、`<select>` 失效。改用 `AppLayout` + 常规整页滚动（同 DashboardView）。
 - `Icon` 组件名是 **camelCase**（`chevronDown`/`chevronRight`），不是 kebab。
