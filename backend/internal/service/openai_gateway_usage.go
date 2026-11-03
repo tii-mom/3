@@ -14,6 +14,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"go.uber.org/zap"
 )
@@ -196,6 +197,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		}
 	}
 	longContextBillingEnabled := billingAccount.IsOpenAILongContextBillingEnabled()
+	modelLongContextExempt := openAISubscriptionLongContextExempt(billingAccount, result)
 	cost, err = s.calculateOpenAIRecordUsageCost(
 		ctx,
 		result,
@@ -208,6 +210,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		tokens,
 		serviceTier,
 		longContextBillingEnabled,
+		modelLongContextExempt,
 	)
 	if err != nil {
 		if !isUsagePricingUnavailableError(err) {
@@ -389,6 +392,20 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	return nil
 }
 
+// openAISubscriptionLongContextExempt 判断该次用量是否豁免模型价卡的长上下文附加费。
+// 订阅（OAuth）账号的 GPT-6.1 Sol 官方不按长上下文加价，只有 API 计费账号才收；
+// 不豁免会让同一模型在订阅与 API 两条路上出现双重口径的计费偏差。
+func openAISubscriptionLongContextExempt(account *Account, result *OpenAIForwardResult) bool {
+	if account == nil || !account.IsOpenAIOAuth() || result == nil {
+		return false
+	}
+	model := strings.TrimSpace(result.UpstreamModel)
+	if model == "" {
+		model = result.Model
+	}
+	return openai.IsGPT61SolModelSpelling(model)
+}
+
 func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	ctx context.Context,
 	result *OpenAIForwardResult,
@@ -401,6 +418,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	tokens UsageTokens,
 	serviceTier string,
 	longContextBillingEnabled bool,
+	modelLongContextExempt bool,
 ) (*CostBreakdown, error) {
 	billingModel := firstUsageBillingModel(billingModels)
 	if result != nil && result.WebSearchCalls > 0 {
@@ -438,6 +456,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 			tokens,
 			serviceTier,
 			longContextBillingEnabled,
+			modelLongContextExempt,
 		)
 		if err == nil {
 			return cost, nil
@@ -487,7 +506,11 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCost(
 	tokens UsageTokens,
 	serviceTier string,
 	longContextBillingEnabled bool,
+	modelLongContextExempt bool,
 ) (*CostBreakdown, error) {
+	// 订阅豁免与账号开关最终都收敛为「不应用长上下文附加费」，在网关侧合并，
+	// 避免给公共 CostInput 增加只会被一个调用方使用的字段。
+	effectiveLongContextBilling := longContextBillingEnabled && !modelLongContextExempt
 	if s.resolver != nil && apiKey.Group != nil {
 		gid := apiKey.Group.ID
 		return s.billingService.CalculateCostUnified(CostInput{
@@ -499,7 +522,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCost(
 			RateMultiplier:            multiplier,
 			ServiceTier:               serviceTier,
 			Resolver:                  s.resolver,
-			LongContextBillingEnabled: &longContextBillingEnabled,
+			LongContextBillingEnabled: &effectiveLongContextBilling,
 		})
 	}
 	return s.billingService.calculateCostWithServiceTierPolicy(
@@ -507,7 +530,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCost(
 		tokens,
 		multiplier,
 		serviceTier,
-		longContextBillingEnabled,
+		effectiveLongContextBilling,
 	)
 }
 
