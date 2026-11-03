@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 )
 
 // AnthropicToResponses converts an Anthropic Messages request directly into
@@ -11,6 +13,14 @@ import (
 // Chat Completions intermediary round-trip (e.g. thinking, cache_control,
 // structured system prompts).
 func AnthropicToResponses(req *AnthropicRequest) (*ResponsesRequest, error) {
+	anthropicEffort := ""
+	if req.OutputConfig != nil {
+		anthropicEffort = strings.TrimSpace(req.OutputConfig.Effort)
+	}
+	if err := openai.ValidateGPT61SolReasoningEffort(req.Model, anthropicEffort); err != nil {
+		return nil, err
+	}
+
 	input, err := convertAnthropicToResponsesInput(req.System, req.Messages)
 	if err != nil {
 		return nil, err
