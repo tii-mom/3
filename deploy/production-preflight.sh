@@ -68,6 +68,25 @@ restore_container="sub2api-preflight-postgres-$run_id"
 restore_network="sub2api-preflight-$run_id"
 restore_password=$(openssl rand -hex 24)
 
+# prune_old_backups 只保留最近的若干组备份（.dump + 配套 financialgate 报告）。
+# 脚本原本没有任何 retention：每次 preflight 新增一份 dump 且永不清理，
+# 长期部署会让 backups/preflight 单调增长。默认保留 3 组，覆盖「本次 +
+# 前两次」的回滚需求；可通过 PREFLIGHT_BACKUP_KEEP 覆盖。
+prune_old_backups() {
+  local keep=${PREFLIGHT_BACKUP_KEEP:-3}
+  local index=0
+  local candidate
+  while IFS= read -r candidate; do
+    index=$((index + 1))
+    (( index <= keep )) && continue
+    # 绝不删除本次刚生成的备份
+    [[ "$candidate" == "$backup_path" ]] && continue
+    rm -f -- "$candidate"
+    rm -f -- "${candidate%.dump}-financialgate.json"
+    printf 'Pruned old backup: %s\n' "$candidate"
+  done < <(ls -1t "$BACKUP_DIR"/sub2api-*.dump 2>/dev/null || true)
+}
+
 cleanup() {
   # 必须带 -v：restore 容器未显式声明卷，Docker 会给它建匿名卷并把整库
   # pg_restore 进去（约 1.5~2GB）。只删容器不删卷的话，每次 preflight 都会
@@ -121,6 +140,9 @@ fi
 backup_sha256=$(sha256_file "$backup_path")
 printf 'Backup created before candidate validation: %s\n' "$backup_path"
 printf 'Backup SHA-256: %s\n' "$backup_sha256"
+# 新备份已落盘且校验通过，此时清理旧备份最安全：即使后续演练失败，
+# 本次备份依然可作为回滚点，不会出现「旧备份删了、新备份又没用」的窗口。
+prune_old_backups
 
 docker pull "$TARGET_IMAGE" >/dev/null
 docker pull "$RESTORE_IMAGE" >/dev/null
