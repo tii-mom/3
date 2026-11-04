@@ -1,0 +1,14 @@
+# Cloudflare Pages 路由规则。
+#
+# 关键作用：阻止「缺失的静态资源」被 SPA 回落成 index.html。
+#
+# 背景（2026-11-04 线上故障）：Pages 对不存在的 /assets/*.js 默认返回 200 +
+# text/html（即 index.html）。浏览器会把这段 HTML 当 JS 解析并抛
+# `SyntaxError: Unexpected token '<'`，导致整个应用崩溃白屏；且该错误不符合
+# `Failed to fetch dynamically imported module`，前端的 chunk 恢复逻辑识别不到，
+# 用户只能手动清缓存。叠加 /assets/* 的 immutable 强缓存后，这份错误 HTML 还会
+# 被缓存一年，普通刷新无法清除。
+#
+# Pages 的匹配顺序是「先查静态文件，命中即直接返回」，因此本规则只作用于真正
+# 缺失的资源，不会影响任何已存在的 chunk。
+/assets/*  /404.html  404

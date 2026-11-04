@@ -37,6 +37,26 @@ describe('chunk load recovery', () => {
     expect(isChunkLoadError(new Error('Request failed'))).toBe(false)
   })
 
+  it('识别「资源回落成 HTML」引发的 SyntaxError', () => {
+    // Cloudflare Pages 对缺失的 chunk 会返回 200 + index.html，
+    // 浏览器把 HTML 当 JS 解析时抛的是 SyntaxError 而非 ChunkLoadError。
+    const htmlParsedAsScript = new Error("Unexpected token '<'")
+    htmlParsedAsScript.name = 'SyntaxError'
+    expect(isChunkLoadError(htmlParsedAsScript)).toBe(true)
+
+    const jsonParsedFromHtml = new Error('Unexpected token < in JSON at position 0')
+    jsonParsedFromHtml.name = 'SyntaxError'
+    expect(isChunkLoadError(jsonParsedFromHtml)).toBe(true)
+
+    // 其它 SyntaxError 不应误判为 chunk 失败，避免掩盖真实代码缺陷
+    const unrelatedSyntax = new Error('Unexpected identifier')
+    unrelatedSyntax.name = 'SyntaxError'
+    expect(isChunkLoadError(unrelatedSyntax)).toBe(false)
+
+    // 非 SyntaxError 类型即使文案相同也不触发
+    expect(isChunkLoadError(new Error("Unexpected token '<'"))).toBe(false)
+  })
+
   it('为目标路由添加缓存刷新参数并保留原查询和 hash', () => {
     const url = buildChunkReloadUrl('/login?redirect=%2Fdashboard#form', 12345)
 

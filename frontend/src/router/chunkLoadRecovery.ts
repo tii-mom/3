@@ -25,12 +25,31 @@ export function isChunkLoadError(error: unknown): boolean {
   const message = typeof candidate?.message === 'string' ? candidate.message : ''
   const name = typeof candidate?.name === 'string' ? candidate.name : ''
 
-  return (
+  if (
     message.includes('Failed to fetch dynamically imported module') ||
     message.includes('Loading chunk') ||
     message.includes('Loading CSS chunk') ||
     name === 'ChunkLoadError'
-  )
+  ) {
+    return true
+  }
+
+  // 站点被配置成「缺失资源回落 index.html」时，浏览器拿到的是 HTML 而非 JS，
+  // 解析会抛 SyntaxError（Unexpected token '<'）而不是 ChunkLoadError。
+  // 不识别这种形态的话，恢复逻辑形同虚设，用户只能手动清缓存。
+  // 见 2026-11-04 线上白屏故障：Cloudflare Pages 对缺失 chunk 返回 200 + HTML。
+  if (name === 'SyntaxError') {
+    // 只匹配「HTML 被当成 JS/JSON 解析」这一族错误，避免把真实语法缺陷
+    // 也当成资源失效而无限 reload 掩盖问题。
+    return (
+      message.includes("Unexpected token '<'") ||
+      message.includes('Unexpected token "<"') ||
+      message.includes('Unexpected token <') ||
+      message.includes('is not valid JSON')
+    )
+  }
+
+  return false
 }
 
 export function buildChunkReloadUrl(href: string, timestamp: number): string {
