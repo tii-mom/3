@@ -69,7 +69,11 @@ restore_network="sub2api-preflight-$run_id"
 restore_password=$(openssl rand -hex 24)
 
 cleanup() {
-  docker rm -f "$restore_container" >/dev/null 2>&1 || true
+  # 必须带 -v：restore 容器未显式声明卷，Docker 会给它建匿名卷并把整库
+  # pg_restore 进去（约 1.5~2GB）。只删容器不删卷的话，每次 preflight 都会
+  # 在 /var/lib/docker/volumes 下留一份孤儿数据；实测累计到 40 个卷、
+  # 32GB，把 50G 系统盘推到 90%，进而卡住后续部署的磁盘预检。
+  docker rm -fv "$restore_container" >/dev/null 2>&1 || true
   docker network rm "$restore_network" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT INT TERM
