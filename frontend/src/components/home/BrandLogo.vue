@@ -2,7 +2,7 @@
 /**
  * 商品品牌图标方块。
  * 优先用后台 image_url（真实商品图），否则按品类渲染品牌渐变 + 内联 SVG 字形。
- * 用于 PlanCard 与 HeroFloatCards，统一替换原先突兀的文字 chip / 「3」回退。
+ * 统一商品品牌标记的图标 / 文字回退规则；当前首页套餐卡改为色块排版，本组件供商城与后续页面复用。
  */
 import { computed } from 'vue'
 import type { PublicProduct } from '@/api/publicShop'
