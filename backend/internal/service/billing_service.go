@@ -333,6 +333,35 @@ func (s *BillingService) initFallbackPricing() {
 
 	// OpenAI GPT-6.1 官方价格（USD/token）。缓存写入为输入价的 1.25 倍。
 	// 长上下文阈值 272k：超过后输入 2 倍、输出 1.5 倍。
+	// GPT-6.2 官方价格（USD/token）：Sol 与 6.1 Sol 同价；Astra 为 $8/$40。
+	s.fallbackPrices["gpt-6.2-sol"] = &ModelPricing{
+		InputPricePerToken:                 2e-6,
+		InputPricePerTokenPriority:         4e-6,
+		OutputPricePerToken:                10e-6,
+		OutputPricePerTokenPriority:        20e-6,
+		CacheCreationPricePerToken:         2.5e-6,
+		CacheCreationPricePerTokenPriority: 5e-6,
+		CacheReadPricePerToken:             0.1e-6,
+		CacheReadPricePerTokenPriority:     0.2e-6,
+		CacheCreationPriceExplicit:         true,
+		LongContextInputThreshold:          openAIGPT61LongContextInputThreshold,
+		LongContextInputMultiplier:         openAIGPT61LongContextInputMultiplier,
+		LongContextOutputMultiplier:        openAIGPT61LongContextOutputMultiplier,
+	}
+	s.fallbackPrices["gpt-6.2-astra"] = &ModelPricing{
+		InputPricePerToken:                 8e-6,
+		InputPricePerTokenPriority:         16e-6,
+		OutputPricePerToken:                40e-6,
+		OutputPricePerTokenPriority:        80e-6,
+		CacheCreationPricePerToken:         10e-6,
+		CacheCreationPricePerTokenPriority: 20e-6,
+		CacheReadPricePerToken:             0.4e-6,
+		CacheReadPricePerTokenPriority:     0.8e-6,
+		CacheCreationPriceExplicit:         true,
+		LongContextInputThreshold:          openAIGPT61LongContextInputThreshold,
+		LongContextInputMultiplier:         openAIGPT61LongContextInputMultiplier,
+		LongContextOutputMultiplier:        openAIGPT61LongContextOutputMultiplier,
+	}
 	s.fallbackPrices["gpt-6.1-sol"] = &ModelPricing{
 		InputPricePerToken:                 2e-6,
 		InputPricePerTokenPriority:         4e-6,
@@ -767,6 +796,10 @@ func (s *BillingService) getFallbackPricing(model string) *ModelPricing {
 			return s.fallbackPrices["gpt-5.6-terra"]
 		case "gpt-5.6-luna":
 			return s.fallbackPrices["gpt-5.6-luna"]
+		case "gpt-6.2-sol":
+			return s.fallbackPrices["gpt-6.2-sol"]
+		case "gpt-6.2-astra":
+			return s.fallbackPrices["gpt-6.2-astra"]
 		case "gpt-6.1-sol":
 			return s.fallbackPrices["gpt-6.1-sol"]
 		case "gpt-6.1-terra":

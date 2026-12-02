@@ -35,6 +35,40 @@ var (
 		Mode:                            "chat",
 		SupportsPromptCaching:           true,
 	}
+	openAIGPT62SolFallbackPricing = &LiteLLMModelPricing{
+		InputCostPerToken:                   2e-06,
+		InputCostPerTokenPriority:           4e-06,
+		OutputCostPerToken:                  1e-05,
+		OutputCostPerTokenPriority:          2e-05,
+		CacheCreationInputTokenCost:         2.5e-06,
+		CacheCreationInputTokenCostPriority: 5e-06,
+		CacheReadInputTokenCost:             1e-07,
+		CacheReadInputTokenCostPriority:     2e-07,
+		LongContextInputTokenThreshold:      openAIGPT61LongContextInputThreshold,
+		LongContextInputCostMultiplier:      openAIGPT61LongContextInputMultiplier,
+		LongContextOutputCostMultiplier:     openAIGPT61LongContextOutputMultiplier,
+		SupportsServiceTier:                 true,
+		LiteLLMProvider:                     "openai",
+		Mode:                                "chat",
+		SupportsPromptCaching:               true,
+	}
+	openAIGPT62AstraFallbackPricing = &LiteLLMModelPricing{
+		InputCostPerToken:                   8e-06,
+		InputCostPerTokenPriority:           1.6e-05,
+		OutputCostPerToken:                  4e-05,
+		OutputCostPerTokenPriority:          8e-05,
+		CacheCreationInputTokenCost:         1e-05,
+		CacheCreationInputTokenCostPriority: 2e-05,
+		CacheReadInputTokenCost:             4e-07,
+		CacheReadInputTokenCostPriority:     8e-07,
+		LongContextInputTokenThreshold:      openAIGPT61LongContextInputThreshold,
+		LongContextInputCostMultiplier:      openAIGPT61LongContextInputMultiplier,
+		LongContextOutputCostMultiplier:     openAIGPT61LongContextOutputMultiplier,
+		SupportsServiceTier:                 true,
+		LiteLLMProvider:                     "openai",
+		Mode:                                "chat",
+		SupportsPromptCaching:               true,
+	}
 	openAIGPT61SolFallbackPricing = &LiteLLMModelPricing{
 		InputCostPerToken:                   2e-06,
 		InputCostPerTokenPriority:           4e-06,
@@ -950,6 +984,16 @@ func (s *PricingService) matchOpenAIModel(model string) *LiteLLMModelPricing {
 		}
 	}
 
+	if strings.HasPrefix(model, "gpt-6.2-sol") {
+		logger.With(zap.String("component", "service.pricing")).
+			Info(fmt.Sprintf("[Pricing] OpenAI fallback matched %s -> %s", model, "gpt-6.2-sol(static)"))
+		return openAIGPT62SolFallbackPricing
+	}
+	if strings.HasPrefix(model, "gpt-6.2-astra") {
+		logger.With(zap.String("component", "service.pricing")).
+			Info(fmt.Sprintf("[Pricing] OpenAI fallback matched %s -> %s", model, "gpt-6.2-astra(static)"))
+		return openAIGPT62AstraFallbackPricing
+	}
 	if strings.HasPrefix(model, "gpt-6.1-sol") {
 		logger.With(zap.String("component", "service.pricing")).
 			Info(fmt.Sprintf("[Pricing] OpenAI fallback matched %s -> %s", model, "gpt-6.1-sol(static)"))

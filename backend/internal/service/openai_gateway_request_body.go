@@ -1305,27 +1305,27 @@ func normalizeOpenAIReasoningEffortForModel(raw, model string) string {
 	return normalizeOpenAIReasoningEffort(raw)
 }
 
-// validateGPT61SolCompatRequest 校验 GPT-6.1 Sol 系列的 reasoning effort。
+// validateGPT61SolCompatRequest 校验 GPT-6.1/6.2 系列的 reasoning effort。
 //
 // 6.1 Sol 不支持 none / minimal（关闭推理）。兼容路径上如果静默把 none 提升为
 // 其它档位，客户端会拿到与自己请求不同的推理强度，属于不可预期的行为；
 // 因此这里直接报错，让调用方显式选择一个受支持的档位。
 func validateGPT61SolCompatRequest(body []byte, model string) error {
-	if !openai.IsGPT61SolModelSpelling(model) {
+	if !openai.IsGPT61SolModelSpelling(model) && openai.GPT62ModelID(model) == "" {
 		return nil
 	}
 	for _, path := range []string{"reasoning.effort", "reasoning_effort", "output_config.effort"} {
-		if err := openai.ValidateGPT61SolReasoningEffort(model, gjson.GetBytes(body, path).String()); err != nil {
+		if err := openai.ValidateGPT61ReasoningEffort(model, gjson.GetBytes(body, path).String()); err != nil {
 			return err
 		}
 	}
 	if gjson.GetBytes(body, "thinking.type").String() == "disabled" {
-		return openai.ValidateGPT61SolReasoningEffort(model, "none")
+		return openai.ValidateGPT61ReasoningEffort(model, "none")
 	}
 	requestedModel := gjson.GetBytes(body, "model").String()
 	for _, effort := range []string{"none", "minimal"} {
 		if strings.HasSuffix(strings.ToLower(requestedModel), "-"+effort) {
-			return openai.ValidateGPT61SolReasoningEffort(model, effort)
+			return openai.ValidateGPT61ReasoningEffort(model, effort)
 		}
 	}
 	return nil

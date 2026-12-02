@@ -28,6 +28,8 @@ var DefaultModels = []Model{
 	{ID: "gpt-6-astra", Object: "model", Created: 1788480000, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6 Astra"},
 	{ID: "gpt-6-sol", Object: "model", Created: 1790035200, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6 Sol"},
 	{ID: "gpt-6-luna", Object: "model", Created: 1790035200, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6 Luna"},
+	{ID: "gpt-6.2-sol", Object: "model", Created: 1794873600, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.2 Sol"},
+	{ID: "gpt-6.2-astra", Object: "model", Created: 1794873600, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.2 Astra"},
 	{ID: "gpt-6.1-sol", Object: "model", Created: 1790640000, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.1 Sol"},
 	{ID: "gpt-6.1-terra", Object: "model", Created: 1704067200, OwnedBy: "openai", Type: "model", DisplayName: "GPT-6.1 Terra"},
 	{ID: "gpt-5.5", Object: "model", Created: 1776873600, OwnedBy: "openai", Type: "model", DisplayName: "GPT-5.5"},
@@ -79,6 +81,15 @@ var instructionsGPT55 string
 //
 //go:embed instructions_gpt6_astra.txt
 var instructionsGPT6Astra string
+
+// CodexGPT62SolMetadata / CodexGPT62AstraMetadata are the official descriptors
+// from the 2026-11-17 Codex models response (gpt-6.2-sol / gpt-6.2-astra).
+//
+//go:embed codex_gpt62_sol.json
+var CodexGPT62SolMetadata []byte
+
+//go:embed codex_gpt62_astra.json
+var CodexGPT62AstraMetadata []byte
 
 // CodexGPT61SolMetadata is the complete official descriptor from openai/codex
 // b1e72963c3b71a9265a551e54beff078384efed9, codex-rs/models-manager/models.json.
@@ -136,6 +147,20 @@ func CanonicalizeOpenAIModelAliasSpelling(model string) string {
 	return normalized
 }
 
+// codexGPT62InstructionsTemplate 从官方 6.2 描述符中取 instructions 模板。
+// 描述符为编译期嵌入的官方资源，解析失败说明资源损坏，必须 panic 暴露。
+func codexGPT62InstructionsTemplate(metadata []byte) string {
+	var parsed struct {
+		ModelMessages struct {
+			InstructionsTemplate string `json:"instructions_template"`
+		} `json:"model_messages"`
+	}
+	if err := json.Unmarshal(metadata, &parsed); err != nil {
+		panic(err)
+	}
+	return parsed.ModelMessages.InstructionsTemplate
+}
+
 // gpt61SolInstructionsTemplate 从官方 6.1 Sol 描述符中取 instructions 模板。
 // 官方描述符为编译期嵌入的常量，解析失败说明资源文件损坏，必须 panic 暴露，
 // 不能静默回退到其它模型的 prompt（那会让模型以错误的身份与约束运行）。
@@ -162,8 +187,13 @@ func gpt61SolInstructionsTemplate() string {
 //
 // 任一专用 prompt 意外为空时回退链最终落到 DefaultInstructions，保证返回非空。
 func CodexBaseInstructionsForModel(model string) string {
+	canonical := CanonicalizeOpenAIModelAliasSpelling(model)
 	m := strings.ToLower(strings.TrimSpace(model))
 	switch {
+	case GPT62ModelID(canonical) == "gpt-6.2-sol":
+		return codexGPT62InstructionsTemplate(CodexGPT62SolMetadata)
+	case GPT62ModelID(canonical) == "gpt-6.2-astra":
+		return codexGPT62InstructionsTemplate(CodexGPT62AstraMetadata)
 	case IsGPT61SolModelSpelling(m):
 		return gpt61SolInstructionsTemplate()
 	case m == "gpt-6" || m == "gpt-6-astra" || strings.HasPrefix(m, "gpt-6-astra-"):
@@ -202,6 +232,26 @@ func IsGPT6SolOrLunaModelSpelling(model string) bool {
 		}
 	}
 	return false
+}
+
+// GPT62ModelID returns the published model ID for local effort and compact
+// spellings. Invalid effort suffixes remain identifiable for request validation.
+func GPT62ModelID(model string) string {
+	canonical := CanonicalizeOpenAIModelAliasSpelling(model)
+	for _, base := range []string{"gpt-6.2-sol", "gpt-6.2-astra"} {
+		if canonical == base {
+			return base
+		}
+		suffix, ok := strings.CutPrefix(canonical, base+"-")
+		if !ok {
+			continue
+		}
+		switch suffix {
+		case "none", "minimal", "low", "medium", "high", "xhigh", "max", "openai-compact":
+			return base
+		}
+	}
+	return ""
 }
 
 // IsGPT61SolModelSpelling recognizes the published model and local effort/compact
@@ -245,7 +295,13 @@ func IsGPT61TerraModelSpelling(model string) bool {
 // RequiresResponsesForToolCalls reports whether the model only supports tool
 // calls through the Responses wire format.
 func RequiresResponsesForToolCalls(model string) bool {
-	return IsGPT61SolModelSpelling(model) || IsGPT61TerraModelSpelling(model)
+	return GPT62ModelID(model) != "" || IsGPT61SolModelSpelling(model) || IsGPT61TerraModelSpelling(model)
+}
+
+// ValidateGPT61ReasoningEffort applies the published effort scale of each
+// GPT-6.1 / GPT-6.2 model.
+func ValidateGPT61ReasoningEffort(model, effort string) error {
+	return ValidateGPT62ReasoningEffort(model, effort)
 }
 
 // ValidateGPT61SolReasoningEffort rejects disabled reasoning instead of silently
@@ -255,6 +311,17 @@ func ValidateGPT61SolReasoningEffort(model, effort string) error {
 		switch strings.ToLower(strings.TrimSpace(effort)) {
 		case "none", "minimal":
 			return fmt.Errorf("gpt-6.1-sol does not support reasoning effort %q; use low, medium, high, xhigh or max", effort)
+		}
+	}
+	return ValidateGPT62ReasoningEffort(model, effort)
+}
+
+// ValidateGPT62ReasoningEffort rejects disabled reasoning on GPT-6.2.
+func ValidateGPT62ReasoningEffort(model, effort string) error {
+	if base := GPT62ModelID(model); base != "" {
+		switch strings.ToLower(strings.TrimSpace(effort)) {
+		case "none", "minimal":
+			return fmt.Errorf("%s does not support reasoning effort %q; use low, medium, high, xhigh or max", base, effort)
 		}
 	}
 	return nil

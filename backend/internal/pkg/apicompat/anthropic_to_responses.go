@@ -17,7 +17,7 @@ func AnthropicToResponses(req *AnthropicRequest) (*ResponsesRequest, error) {
 	if req.OutputConfig != nil {
 		anthropicEffort = strings.TrimSpace(req.OutputConfig.Effort)
 	}
-	if err := openai.ValidateGPT61SolReasoningEffort(req.Model, anthropicEffort); err != nil {
+	if err := openai.ValidateGPT61ReasoningEffort(req.Model, anthropicEffort); err != nil {
 		return nil, err
 	}
 

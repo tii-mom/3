@@ -153,3 +153,13 @@ describe('useModelWhitelist', () => {
     })
   })
 })
+
+
+describe('GPT-6.2 model whitelist', () => {
+  it('exposes GPT-6.2 Sol and Astra in the OpenAI model list', async () => {
+    const { getModelsByPlatform } = await import('@/composables/useModelWhitelist')
+    const models = getModelsByPlatform('openai')
+    expect(models).toContain('gpt-6.2-sol')
+    expect(models).toContain('gpt-6.2-astra')
+  })
+})
