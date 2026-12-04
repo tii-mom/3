@@ -892,6 +892,39 @@ func openAIStreamFailedEventShouldFailover(payload []byte, message string) bool 
 	return true
 }
 
+// isOpenAIStreamOverloadError reports whether a streamed upstream error is a
+// transient overload. OpenAI returns overload inside a 200 SSE stream as an
+// error event (instead of HTTP 529), so the normal 529 cooldown never fires and
+// the same overloaded account keeps being selected for subsequent requests.
+func isOpenAIStreamOverloadError(message string, payload []byte) bool {
+	haystack := strings.ToLower(message + " " + string(payload))
+	for _, marker := range []string{
+		"servers are currently overloaded",
+		"server is overloaded",
+		"server_is_overloaded",
+		"currently overloaded",
+		"capacity temporarily",
+	} {
+		if strings.Contains(haystack, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// coolDownStreamOverloadAccount applies the existing 529 overload cooldown to an
+// account whose overload arrived inside a streaming response. This prevents the
+// same overloaded account from being scheduled again while it is still saturated.
+func (s *OpenAIGatewayService) coolDownStreamOverloadAccount(account *Account, message string, payload []byte) {
+	if s == nil || s.rateLimitService == nil || account == nil {
+		return
+	}
+	if !isOpenAIStreamOverloadError(message, payload) {
+		return
+	}
+	s.rateLimitService.handle529(context.Background(), account)
+}
+
 func (s *OpenAIGatewayService) recordOpenAIStreamUpstreamError(
 	c *gin.Context,
 	account *Account,
@@ -905,6 +938,9 @@ func (s *OpenAIGatewayService) recordOpenAIStreamUpstreamError(
 	if message == "" {
 		message = "OpenAI upstream response failed"
 	}
+	// Overload delivered inside a 200 SSE stream bypasses the HTTP 529 handler.
+	// Apply the same cooldown here so this account is not immediately reused.
+	s.coolDownStreamOverloadAccount(account, message, payload)
 	detail := ""
 	if len(payload) > 0 && s != nil && s.cfg != nil && s.cfg.Gateway.LogUpstreamErrorBody {
 		maxBytes := s.cfg.Gateway.LogUpstreamErrorBodyMaxBytes
