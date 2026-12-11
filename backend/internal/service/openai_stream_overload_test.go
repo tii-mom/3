@@ -48,8 +48,8 @@ func TestIsOpenAIStreamOverloadError(t *testing.T) {
 			want:    false,
 		},
 		{
-			name:    "empty",
-			want:    false,
+			name: "empty",
+			want: false,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
