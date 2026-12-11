@@ -39,6 +39,9 @@ func normalizeKnownOpenAICodexModel(model string) string {
 		}
 	}
 
+	if base := openai.GPT63ModelID(normalized); base != "" {
+		return base
+	}
 	if base := openai.GPT62ModelID(normalized); base != "" {
 		return base
 	}
@@ -126,7 +129,8 @@ func isOpenAIGPT6AstraModel(model string) bool {
 // isOpenAIGPT6Model 判断是否 GPT-6 系列（含 Astra / Sol / Luna / 6.1 Sol / 6.1 Terra），
 // 用于计费策略中识别需要「缓存写入溢价」与独立长上下文区间的模型族。
 func isOpenAIGPT6Model(model string) bool {
-	return openai.GPT62ModelID(model) != "" ||
+	return openai.GPT63ModelID(model) != "" ||
+		openai.GPT62ModelID(model) != "" ||
 		openai.IsGPT61TerraModelSpelling(model) ||
 		isOpenAIGPT6AstraModel(model) ||
 		openai.IsGPT6SolOrLunaModelSpelling(model) ||

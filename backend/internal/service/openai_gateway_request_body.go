@@ -1299,19 +1299,27 @@ func normalizeOpenAIReasoningEffort(raw string) string {
 }
 
 func normalizeOpenAIReasoningEffortForModel(raw, model string) string {
+	// GPT-6.3 描述符新增 ultra 与 persistent 两档，归一化时保留原值，
+	// 否则用量记录会把客户端真实请求的档位记成空，与计费/排障口径不一致。
+	if openai.GPT63ModelID(model) != "" {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "ultra", "persistent":
+			return strings.ToLower(strings.TrimSpace(raw))
+		}
+	}
 	if strings.EqualFold(strings.TrimSpace(raw), "max") && isOpenAIGPT56Model(model) {
 		return "max"
 	}
 	return normalizeOpenAIReasoningEffort(raw)
 }
 
-// validateGPT61SolCompatRequest 校验 GPT-6.1/6.2 系列的 reasoning effort。
+// validateGPT61SolCompatRequest 校验 GPT-6.1/6.2/6.3 系列的 reasoning effort。
 //
 // 6.1 Sol 不支持 none / minimal（关闭推理）。兼容路径上如果静默把 none 提升为
 // 其它档位，客户端会拿到与自己请求不同的推理强度，属于不可预期的行为；
 // 因此这里直接报错，让调用方显式选择一个受支持的档位。
 func validateGPT61SolCompatRequest(body []byte, model string) error {
-	if !openai.IsGPT61SolModelSpelling(model) && openai.GPT62ModelID(model) == "" {
+	if !openai.IsGPT61SolModelSpelling(model) && openai.GPT62ModelID(model) == "" && openai.GPT63ModelID(model) == "" {
 		return nil
 	}
 	for _, path := range []string{"reasoning.effort", "reasoning_effort", "output_config.effort"} {

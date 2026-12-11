@@ -52,6 +52,23 @@ var (
 		Mode:                                "chat",
 		SupportsPromptCaching:               true,
 	}
+	openAIGPT63AstraFallbackPricing = &LiteLLMModelPricing{
+		InputCostPerToken:                   8e-06,
+		InputCostPerTokenPriority:           1.6e-05,
+		OutputCostPerToken:                  4e-05,
+		OutputCostPerTokenPriority:          8e-05,
+		CacheCreationInputTokenCost:         1e-05,
+		CacheCreationInputTokenCostPriority: 2e-05,
+		CacheReadInputTokenCost:             4e-07,
+		CacheReadInputTokenCostPriority:     8e-07,
+		LongContextInputTokenThreshold:      openAIGPT61LongContextInputThreshold,
+		LongContextInputCostMultiplier:      openAIGPT61LongContextInputMultiplier,
+		LongContextOutputCostMultiplier:     openAIGPT61LongContextOutputMultiplier,
+		SupportsServiceTier:                 true,
+		LiteLLMProvider:                     "openai",
+		Mode:                                "chat",
+		SupportsPromptCaching:               true,
+	}
 	openAIGPT62AstraFallbackPricing = &LiteLLMModelPricing{
 		InputCostPerToken:                   8e-06,
 		InputCostPerTokenPriority:           1.6e-05,
@@ -984,6 +1001,11 @@ func (s *PricingService) matchOpenAIModel(model string) *LiteLLMModelPricing {
 		}
 	}
 
+	if strings.HasPrefix(model, "gpt-6.3-astra") {
+		logger.With(zap.String("component", "service.pricing")).
+			Info(fmt.Sprintf("[Pricing] OpenAI fallback matched %s -> %s", model, "gpt-6.3-astra(static)"))
+		return openAIGPT63AstraFallbackPricing
+	}
 	if strings.HasPrefix(model, "gpt-6.2-sol") {
 		logger.With(zap.String("component", "service.pricing")).
 			Info(fmt.Sprintf("[Pricing] OpenAI fallback matched %s -> %s", model, "gpt-6.2-sol(static)"))
