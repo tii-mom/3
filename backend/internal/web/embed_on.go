@@ -471,6 +471,13 @@ func shouldBypassEmbeddedFrontend(path string) bool {
 		trimmed == "/responses" ||
 		strings.HasPrefix(trimmed, "/responses/") ||
 		trimmed == "/alpha/search" ||
+		// Codex 自定义供应商把 base_url 直接当作根（不带 /v1），模型清单会请求
+		// /models。若这里不放行，该请求会被 SPA 中间件当成深路由返回 index.html，
+		// 客户端解析失败后只能退回本地缓存，新模型（如 GPT-6.3）就不会出现在选择器里。
+		trimmed == "/models" ||
+		trimmed == "/chat/completions" ||
+		trimmed == "/embeddings" ||
+		strings.HasPrefix(trimmed, "/videos/") ||
 		strings.HasPrefix(trimmed, "/images/")
 }
 
