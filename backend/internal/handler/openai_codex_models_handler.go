@@ -16,7 +16,11 @@ import (
 // GET {base_url}/models?client_version=... (custom provider mode) or
 // GET /backend-api/codex/models (chatgpt_base_url mode). Both routes land
 // here. The manifest is proxied verbatim from the selected account's ChatGPT
-// backend or custom API key upstream. API key manifests use a short-lived,
+// backend or custom API key upstream, except that client_version is raised to
+// the gateway's own declared Codex version: upstream hides models whose
+// minimal_client_version exceeds the requested version (GPT-6.3 Astra needs
+// 0.177.x, while the ChatGPT desktop app bundles 0.177.0-alpha.x and would
+// otherwise keep showing only up to 6.2). API key manifests use a short-lived,
 // asynchronously revalidated cache to tolerate canceled client requests.
 func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 	if c.Request.Context().Err() != nil {

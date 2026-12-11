@@ -197,8 +197,10 @@ func TestFetchCodexModelsManifestPassthrough(t *testing.T) {
 	if gotOriginator != "codex_cli_rs" {
 		t.Errorf("originator header: got %q", gotOriginator)
 	}
-	if gotClientVersion != "0.137.0" {
-		t.Errorf("client_version query: got %q", gotClientVersion)
+	// 清单本身逐字透传，但 client_version 会被抬到网关声明版本（见
+	// normalizeCodexModelsClientVersion），否则旧客户端拿不到新模型。
+	if gotClientVersion != codexCLIVersion {
+		t.Errorf("client_version query: got %q, want floor %q", gotClientVersion, codexCLIVersion)
 	}
 }
 
@@ -480,7 +482,7 @@ func TestFetchCodexModelsManifestAPIKeyCustomUpstream(t *testing.T) {
 	if gotRequest.Method != http.MethodGet {
 		t.Errorf("method: got %q", gotRequest.Method)
 	}
-	if gotRequest.URL.String() != "https://upstream.example/v1/models?client_version=0.144.0" {
+	if gotRequest.URL.String() != "https://upstream.example/v1/models?client_version="+codexCLIVersion {
 		t.Errorf("request URL: got %q", gotRequest.URL.String())
 	}
 	if gotRequest.Header.Get("Authorization") != "Bearer sk-upstream" {
@@ -489,7 +491,7 @@ func TestFetchCodexModelsManifestAPIKeyCustomUpstream(t *testing.T) {
 	if gotRequest.Header.Get("Originator") != "codex_cli_rs" {
 		t.Errorf("originator header: got %q", gotRequest.Header.Get("Originator"))
 	}
-	if gotRequest.Header.Get("Version") != "0.144.0" {
+	if gotRequest.Header.Get("Version") != codexCLIVersion {
 		t.Errorf("version header: got %q", gotRequest.Header.Get("Version"))
 	}
 	if gotRequest.Header.Get("User-Agent") != codexCLIUserAgent {
@@ -782,7 +784,8 @@ func TestFetchCodexModelsManifestAPIKeyCacheKeyIsolatesRequestIdentity(t *testin
 
 	differentUpstream := newCodexModelsAPIKeyTestAccount("https://other-upstream.example")
 	fetch(differentUpstream, "0.144.0")
-	fetch(base, "0.145.0")
+	// 版本要取到门槛之上，否则会被抬到 codexCLIVersion 而与基线合并成同一个缓存键。
+	fetch(base, "0.180.0")
 
 	differentHeaders := newCodexModelsAPIKeyTestAccount("https://upstream.example")
 	differentHeaders.Credentials[credKeyHeaderOverrideEnabled] = true
@@ -1099,7 +1102,7 @@ func TestFetchCodexModelsManifestAPIKeyPreservesBaseURLQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchCodexModelsManifest returned error: %v", err)
 	}
-	if gotURL != "https://upstream.example/v1/models?client_version=0.144.0&tenant=acme" {
+	if gotURL != "https://upstream.example/v1/models?client_version="+codexCLIVersion+"&tenant=acme" {
 		t.Errorf("request URL: got %q", gotURL)
 	}
 }

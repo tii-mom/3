@@ -291,6 +291,26 @@ func (c *codexModelsManifestCache) set(key string, manifest *CodexModelsManifest
 // through verbatim. Model entries evolve with Codex client releases, so the
 // gateway deliberately avoids interpreting their fields and reflects the
 // account's real entitlements without chasing upstream schema changes.
+// normalizeCodexModelsClientVersion 把客户端上报的 client_version 抬到网关声明版本。
+//
+// 上游 Codex 清单按每个模型描述符的 minimal_client_version 过滤，客户端版本低于
+// 门槛就拿不到新模型（GPT-6.3 Astra 需要 0.177.1+，桌面端内置
+// codex-cli 0.177.0-alpha.x 恰好卡在门槛下方，选择器只到 6.2）。
+//
+// 网关转发对话请求时已经用 codexCLIVersion 声明身份（见 openai_gateway_service.go），
+// 清单请求若仍按客户端旧版本申请，就会出现「6.3 能调用、选择器里却看不到」的
+// 不一致。这里统一取两者较大值，使清单与请求身份同源。
+func normalizeCodexModelsClientVersion(clientVersion string) string {
+	version := strings.TrimSpace(clientVersion)
+	if version == "" {
+		return codexCLIVersion
+	}
+	if CompareVersions(version, codexCLIVersion) < 0 {
+		return codexCLIVersion
+	}
+	return version
+}
+
 func (s *OpenAIGatewayService) FetchCodexModelsManifest(ctx context.Context, account *Account, clientVersion, ifNoneMatch string) (*CodexModelsManifest, error) {
 	if account == nil {
 		return nil, infraerrors.New(http.StatusInternalServerError, "OPENAI_CODEX_MODELS_ACCOUNT_REQUIRED", "account is required")
@@ -300,10 +320,7 @@ func (s *OpenAIGatewayService) FetchCodexModelsManifest(ctx context.Context, acc
 		return nil, infraerrors.Newf(http.StatusInternalServerError, "OPENAI_CODEX_MODELS_CREDENTIALS_FAILED", "resolve credential account: %v", err)
 	}
 
-	clientVersion = strings.TrimSpace(clientVersion)
-	if clientVersion == "" {
-		clientVersion = openAICodexProbeVersion
-	}
+	clientVersion = normalizeCodexModelsClientVersion(clientVersion)
 
 	requestEndpoint := chatgptCodexModelsURL
 	authToken := ""
