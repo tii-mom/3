@@ -1696,6 +1696,25 @@ func (a *Account) IsOpenAIResponsesWebSocketV2Enabled() bool {
 	return false
 }
 
+// ApplyOpenAIWSV2AccountDefaults 为新创建的 OpenAI OAuth 账号补齐 WS v2 默认值。
+// 新增账号若不显式写入这两个字段，会落成 enabled=false / mode=off，
+// WS ingress 在选号时直接报 no available accounts，表现为客户端反复重连。
+// 仅在字段缺失时写入，不覆盖管理员的显式选择。
+func ApplyOpenAIWSV2AccountDefaults(account *Account) {
+	if account == nil || !account.IsOpenAI() || !account.IsOpenAIOAuth() || account.IsShadow() {
+		return
+	}
+	if account.Extra == nil {
+		account.Extra = make(map[string]any)
+	}
+	if _, ok := account.Extra["openai_oauth_responses_websockets_v2_enabled"]; !ok {
+		account.Extra["openai_oauth_responses_websockets_v2_enabled"] = true
+	}
+	if _, ok := account.Extra["openai_oauth_responses_websockets_v2_mode"]; !ok {
+		account.Extra["openai_oauth_responses_websockets_v2_mode"] = OpenAIWSIngressModeCtxPool
+	}
+}
+
 const (
 	OpenAIWSIngressModeOff         = "off"
 	OpenAIWSIngressModeShared      = "shared"

@@ -101,6 +101,8 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 		return service.ErrAccountNilInput
 	}
 
+	// 新账号默认继承 WS v2 开关，避免新增后 WS ingress 选不到号。
+	service.ApplyOpenAIWSV2AccountDefaults(account)
 	builder := client.Account.Create().
 		SetName(account.Name).
 		SetNillableNotes(account.Notes).
