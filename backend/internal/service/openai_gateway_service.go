@@ -383,6 +383,22 @@ var defaultOpenAICodexSnapshotPersistThrottle = newAccountWriteThrottle(openAICo
 var ErrNoAvailableCompactAccounts = errors.New("no available OpenAI accounts support /responses/compact")
 
 // OpenAIGatewayService handles OpenAI API gateway operations
+// TempUnscheduleWSProxyFailure 在 WS 上游代理失败（握手后 broken pipe /
+// 读取超时等）时把账号短期移出调度。否则客户端会立即重连并可能落回同一账号，
+// 形成“正在重新连接 1/5”的快速循环。2 分钟后自动恢复。
+func (s *OpenAIGatewayService) TempUnscheduleWSProxyFailure(ctx context.Context, accountID int64) {
+	if s == nil || s.accountRepo == nil || accountID <= 0 {
+		return
+	}
+	until := time.Now().Add(2 * time.Minute)
+	reason := "ws upstream proxy failure (auto temp-unschedule 2m)"
+	if err := s.accountRepo.SetTempUnschedulable(ctx, accountID, until, reason); err != nil {
+		slog.Warn("openai_ws_proxy_temp_unschedule_failed", "account_id", accountID, "error", err)
+		return
+	}
+	slog.Warn("openai_ws_proxy_temp_unscheduled", "account_id", accountID, "until", until.Format(time.RFC3339))
+}
+
 type OpenAIGatewayService struct {
 	accountRepo           AccountRepository
 	usageLogRepo          UsageLogRepository

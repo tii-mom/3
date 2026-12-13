@@ -1928,6 +1928,12 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			}
 
 			h.gatewayService.ReportOpenAIAccountScheduleResult(account.ID, account.GetMappedModel(reqModel), false, nil)
+			// 上游 WS 传输层失败（broken pipe / 读取超时）与账号强相关，
+			// 不冷却的话客户端重连可能立刻落回同号，形成快速重连循环。
+			// 客户端已断开（ctx 取消）时不再惩罚账号。
+			if ctx.Err() == nil {
+				h.gatewayService.TempUnscheduleWSProxyFailure(ctx, account.ID)
+			}
 			closeStatus, closeReason := summarizeWSCloseErrorForLog(err)
 			proxyFailedFields := []zap.Field{
 				zap.Int64("account_id", account.ID),
