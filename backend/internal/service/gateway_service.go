@@ -655,6 +655,16 @@ func (s *GatewayService) TempUnscheduleRetryableError(ctx context.Context, accou
 		tempUnscheduleGoogleConfigError(ctx, s.accountRepo, accountID, "[handler]")
 	case http.StatusBadGateway:
 		tempUnscheduleEmptyResponse(ctx, s.accountRepo, accountID, "[handler]")
+	case http.StatusTooManyRequests, http.StatusServiceUnavailable, 529:
+		// 上游过载/限流：短期移出调度，避免同一账号被反复命中后持续重连。
+		// 5 分钟后自动恢复；若确实额度耗尽，额度守卫会继续拦截。
+		until := time.Now().Add(5 * time.Minute)
+		reason := "upstream overload (auto temp-unschedule 5m)"
+		if err := s.accountRepo.SetTempUnschedulable(ctx, accountID, until, reason); err != nil {
+			slog.Warn("openai_overload_temp_unschedule_failed", "account_id", accountID, "error", err)
+		} else {
+			slog.Warn("openai_overload_temp_unscheduled", "account_id", accountID, "until", until.Format(time.RFC3339))
+		}
 	}
 }
 
