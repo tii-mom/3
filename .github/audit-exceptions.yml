@@ -1,2 +1,9 @@
 version: 1
-exceptions: []
+exceptions:
+  - package: dompurify
+    advisory: "GHSA-hrxw-jjj6-2g2j"
+    severity: high
+    reason: "Our four sanitize call sites use default config or USE_PROFILES svg/svgFilters; none enable SAFE_FOR_TEMPLATES, which this bypass requires. Latest published 3.5.1 has no patched release yet."
+    mitigation: "Never enable SAFE_FOR_TEMPLATES for admin-provided HTML; re-run audit when a patched dompurify ships and remove this exception then."
+    expires_on: "2027-06-01"
+    owner: "security@3api.shop"

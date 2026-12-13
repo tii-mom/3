@@ -12,3 +12,7 @@ overrides:
   # GHSA-68fv-2mgg-jv7q：source-map-js 索引 sourcemap section 偏移导致事件循环 DoS（<1.2.2）。
   # 生产链由 vue-i18n 的 @intlify/message-compiler 引入，上游未跟进，用 override 兜底。
   source-map-js: '>=1.2.2'
+  # GHSA-q3jh-wrc6-jgq8 / GHSA-8r9p-f939-6h3c / GHSA-mrwp-f3q8-3g9p：axios 传递依赖，锁定到已修复版本。
+  follow-redirects: 1.16.3
+  # GHSA-qr28-fpjm-wq7f：query-string 传递依赖，0.4.1 存在二次替换 DoS，升 0.5.1。
+  decode-uri-component: 0.5.1
