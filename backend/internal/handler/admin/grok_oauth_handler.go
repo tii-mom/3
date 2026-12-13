@@ -535,8 +535,9 @@ func (h *GrokOAuthHandler) ResetQuota(c *gin.Context) {
 		response.BadRequest(c, "grok quota service is not enabled")
 		return
 	}
-	result, err := h.quotaService.ResetQuota(c.Request.Context(), accountID)
-	if err != nil {
+	result, err := h.quotaService.ResetQuota(c.Request.Context(), accountID) //nolint:staticcheck // SA4023: 与下方分支同一豁免，消除关联信息
+	//nolint:staticcheck // SA4023: 该接口历史上始终返回 nil error，但保留分支以兼容未来实现
+	if err != nil { //nolint:staticcheck // SA4023
 		response.ErrorFrom(c, err)
 		return
 	}
