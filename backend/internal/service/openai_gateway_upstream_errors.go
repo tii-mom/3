@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -253,6 +255,7 @@ func newOpenAIUpstreamFailoverError(
 		ResponseBody:           responseBody,
 		ResponseHeaders:        responseHeaders.Clone(),
 		RetryableOnSameAccount: retryableOnSameAccount,
+		RetryAfter:             parseRetryAfterHeader(responseHeaders),
 	}
 	if isOpenAIRequestBodyTooLargeError(statusCode, upstreamMsg, responseBody) {
 		failoverErr.RetryableOnSameAccount = false
@@ -269,6 +272,36 @@ func newOpenAIUpstreamFailoverError(
 // same request even though the selected account rejected its serialized size.
 func (e *UpstreamFailoverError) IsOpenAIRequestBodyTooLarge() bool {
 	return e != nil && e.Reason == openAIRequestBodyTooLargeReason
+}
+
+// parseRetryAfterHeader 解析上游 Retry-After，支持秒数与 HTTP 日期两种格式。
+// 无法解析或非正值时返回 0；上限截断到 1 小时，避免异常头导致超长等待。
+func parseRetryAfterHeader(headers http.Header) time.Duration {
+	if headers == nil {
+		return 0
+	}
+	raw := strings.TrimSpace(headers.Get("Retry-After"))
+	if raw == "" {
+		return 0
+	}
+	var d time.Duration
+	if secs, err := strconv.Atoi(raw); err == nil {
+		if secs <= 0 {
+			return 0
+		}
+		d = time.Duration(secs) * time.Second
+	} else if at, err := http.ParseTime(raw); err == nil {
+		d = time.Until(at)
+	} else {
+		return 0
+	}
+	if d <= 0 {
+		return 0
+	}
+	if d > time.Hour {
+		d = time.Hour
+	}
+	return d
 }
 
 func marshalOpenAIUpstreamJSON(v any) ([]byte, error) {
