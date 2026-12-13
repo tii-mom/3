@@ -263,6 +263,16 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 			normalized = next
 		case "response.create":
+		case "response.interrupt":
+			// Codex 在用户中断任务时会发送 response.interrupt；它不携带 model，
+			// 也不开启新 turn，只需原样透传给上游执行中断，不能套用 response.create
+			// 的模型映射/校验（否则会以 model is required 断开整个 WS 会话）。
+			return openAIWSClientPayload{
+				payloadRaw:    trimmed,
+				rawForHash:    trimmed,
+				originalModel: ingressSessionOriginalModel,
+				payloadBytes:  len(trimmed),
+			}, nil
 		case "response.append":
 			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(
 				coderws.StatusPolicyViolation,
