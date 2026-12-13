@@ -61,11 +61,11 @@ const isDarkMode = computed(() => {
 const chartColors = computed(() => ({
   text: isDarkMode.value ? '#e5e7eb' : '#374151',
   grid: isDarkMode.value ? '#374151' : '#e5e7eb',
-  input: '#3b82f6',
-  output: '#10b981',
-  cacheCreation: '#f59e0b',
-  cacheRead: '#06b6d4',
-  cacheHitRate: '#8b5cf6'
+  input: '#ef5626',
+  output: '#008f84',
+  cacheCreation: '#b48218',
+  cacheRead: '#4284d3',
+  cacheHitRate: '#9072ce'
 }))
 
 const chartData = computed(() => {
@@ -126,6 +126,7 @@ const chartData = computed(() => {
 const lineOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
+  elements: { point: { radius: 1.5, hoverRadius: 4, hitRadius: 6 }, line: { borderWidth: 2 } },
   interaction: {
     intersect: false,
     mode: 'index' as const

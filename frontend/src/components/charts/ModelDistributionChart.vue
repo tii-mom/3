@@ -339,6 +339,21 @@ const showAccountCost = computed(() => props.showAccountCost)
 const distributionColspan = computed(() => showAccountCost.value ? 6 : 5)
 const activeView = ref<'model_distribution' | 'spending_ranking'>('model_distribution')
 
+const modelColors = [
+  '#f36231',
+  '#318783',
+  '#7287cc',
+  '#e2ac42',
+  '#9882c8',
+  '#ec4899',
+  '#14b8a6',
+  '#f97316',
+  '#6366f1',
+  '#84cc16',
+  '#06b6d4',
+  '#a855f7'
+]
+
 const chartColors = [
   '#3b82f6',
   '#10b981',
@@ -374,7 +389,7 @@ const chartData = computed(() => {
     datasets: [
       {
         data: displayModelStats.value.map((m) => toFiniteNumber(props.metric === 'actual_cost' ? m.actual_cost : m.total_tokens)),
-        backgroundColor: chartColors.slice(0, displayModelStats.value.length),
+        backgroundColor: modelColors.slice(0, displayModelStats.value.length),
         borderWidth: 0
       }
     ]

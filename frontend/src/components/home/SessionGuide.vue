@@ -64,13 +64,13 @@ async function copyUrl() {
 <style scoped>
 /* 明暗令牌：默认跟随全局主题，--dark 可强制深色 */
 .guide {
-  --sg-title: #09090b;
-  --sg-desc: #56565f;
-  --sg-line: rgba(9, 9, 11, 0.12);
-  --sg-soft: rgba(9, 9, 11, 0.03);
-  --sg-accent-text: #b34b1f;
-  --sg-accent-soft: rgba(216, 90, 40, 0.1);
-  --sg-accent-line: rgba(216, 90, 40, 0.32);
+  --sg-title: var(--ui-ink);
+  --sg-desc: var(--ui-muted);
+  --sg-line: var(--ui-line);
+  --sg-soft: var(--ui-surface-muted);
+  --sg-accent-text: var(--ui-link);
+  --sg-accent-soft: var(--ui-brand-soft);
+  --sg-accent-line: var(--ui-line);
 
   display: flex;
   flex-direction: column;
@@ -168,20 +168,5 @@ async function copyUrl() {
   font-size: 12px;
   line-height: 1.75;
   color: var(--sg-desc);
-}
-</style>
-
-<style>
-/* 深色覆盖放在**非 scoped** 块中：Vue 的 scoped-CSS 编译器会把
-   `:global(.dark) X` 编译成只有 `.dark`，X 被丢弃，导致生产构建里
-   深色规则整体失效。与 SettingsView 的处理方式保持一致。 */
-.dark .guide {
-  --sg-title: rgba(255, 255, 255, 0.92);
-  --sg-desc: rgba(255, 255, 255, 0.5);
-  --sg-line: rgba(255, 255, 255, 0.12);
-  --sg-soft: rgba(255, 255, 255, 0.03);
-  --sg-accent-text: #f0916a;
-  --sg-accent-soft: rgba(224, 99, 47, 0.14);
-  --sg-accent-line: rgba(224, 99, 47, 0.38);
 }
 </style>

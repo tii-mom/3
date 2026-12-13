@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import BrandLogo from './BrandLogo.vue'
 import { formatCNY, type PublicProduct } from '@/api/publicShop'
 import { shopCategoryLabel, shopCategoryBenefits } from '@/constants/shop'
 
@@ -60,11 +61,13 @@ const tagText = computed(() => badgeText.value || categoryLabel.value)
 </script>
 
 <template>
-  <article class="tier-card" :class="[colorClass, { 'tier-card--soldout': soldOut }]">
-    <span v-if="featured" class="tier-card__star">最受欢迎</span>
-    <span class="tier-card__tag">{{ tagText }}</span>
-
-    <h3 class="tier-card__name">{{ product.name }}</h3>
+  <article class="tier-card" :class="[colorClass, { 'tier-card--soldout': soldOut, 'tier-card--featured': featured }]">
+    <div class="tier-card__head">
+      <img v-if="!product.image_url && product.category === 'claude'" src="/logos/claude.svg" alt="" width="29" height="29" />
+      <BrandLogo v-else :product="product" :size="32" />
+      <h3 class="tier-card__name">{{ product.name }}</h3>
+      <span v-if="featured" class="tier-card__star">最受欢迎</span>
+    </div>
     <p v-if="product.description" class="tier-card__desc">{{ product.description }}</p>
 
     <div class="tier-card__rule" />
@@ -73,6 +76,7 @@ const tagText = computed(() => badgeText.value || categoryLabel.value)
       <span class="tier-card__currency">¥</span>
       <b>{{ formatCNY(product.price_cny_minor) }}</b>
       <i v-if="priceUnit">{{ priceUnit }}</i>
+      <span class="tier-card__tag">{{ tagText }}</span>
     </div>
 
     <ul class="tier-card__list">
@@ -91,7 +95,7 @@ const tagText = computed(() => badgeText.value || categoryLabel.value)
 
     <p v-if="product.sold_count > 0 || hasDiscount" class="tier-card__meta">
       <span v-if="product.sold_count > 0">已售 {{ product.sold_count }} 份</span>
-      <span v-if="hasDiscount">立省 ¥{{ saveAmount }}</span>
+      <s v-if="hasDiscount">原价 ¥{{ formatCNY(product.original_price_cny_minor) }}</s>
     </p>
 
     <div v-if="showCommission" class="tier-card__commission">
@@ -102,252 +106,63 @@ const tagText = computed(() => badgeText.value || categoryLabel.value)
 </template>
 
 <style scoped>
-/* 色块卡：四色循环，深浅主题下都保持浅底深字（深色页面上就是一张张「贴纸」） */
 .tier-card {
-  --tc-ink: #17131f;
-  --tc-shadow: #17131f;
-  --tc-fill: #dcbcff;
-
-  position: relative;
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  padding: 20px 18px 18px;
-  background: var(--tc-fill);
-  color: var(--tc-ink);
-  border: 3px solid var(--tc-ink);
-  border-radius: 18px;
-  box-shadow: 6px 6px 0 var(--tc-shadow);
-  transition: transform 0.16s ease-out, box-shadow 0.16s ease-out;
+  container-type: inline-size;
+  padding: clamp(20px, 2vw, 28px);
+  border-radius: 14px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
+  overflow-wrap: anywhere;
+  transition: border-color .2s, box-shadow .2s;
 }
-
-.tier-card:hover {
-  transform: translate(-3px, -3px);
-  box-shadow: 12px 12px 0 var(--tc-shadow);
-}
-
-.tier-card--c1 {
-  --tc-fill: #dcbcff;
-}
-
-.tier-card--c2 {
-  --tc-fill: #9399ff;
-}
-
-.tier-card--c3 {
-  --tc-fill: #ff8b7f;
-}
-
-.tier-card--c4 {
-  --tc-fill: #c7ff00;
-}
-
-.tier-card--soldout {
-  opacity: 0.62;
-}
-
-/* 推荐位角贴：压住右上角，像贴上去的标签 */
-.tier-card__star {
-  position: absolute;
-  top: -17px;
-  right: -13px;
-  z-index: 3;
-  background: var(--tc-ink);
-  color: #c7ff00;
-  border: 3px solid var(--tc-ink);
-  border-radius: 999px;
-  padding: 7px 15px;
-  font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  transform: rotate(7deg);
-  box-shadow: 4px 4px 0 rgba(23, 19, 31, 0.35);
-  white-space: nowrap;
-}
-
-.tier-card__tag {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  background: #fff;
-  color: #17131f;
-  border: 2px solid #17131f;
-  border-radius: 999px;
-  padding: 3px 10px;
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  box-shadow: 2px 2px 0 #17131f;
-  margin-bottom: 14px;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tier-card__name {
-  margin: 0;
-  font-size: 21px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.25;
-  -webkit-text-stroke: 0.25px currentColor;
-}
-
-.tier-card__desc {
-  margin-top: 6px;
-  font-size: 12.5px;
-  line-height: 1.7;
-  color: rgba(23, 19, 31, 0.7);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  min-height: 42px;
-}
-
-.tier-card__rule {
-  border-top: 2px dashed rgba(23, 19, 31, 0.28);
-  margin: 14px 0 14px;
-}
-
-.tier-card__price {
-  display: flex;
-  align-items: baseline;
-  gap: 2px;
-  margin-bottom: 16px;
-}
-
-.tier-card__currency {
-  font-size: 19px;
-  font-weight: 800;
-  align-self: flex-start;
-  margin-top: 6px;
-}
-
-.tier-card__price b {
-  font-size: 46px;
-  font-weight: 800;
-  letter-spacing: -0.045em;
-  line-height: 0.94;
-  font-variant-numeric: tabular-nums;
-}
-
-.tier-card__price i {
-  font-style: normal;
-  font-size: 12.5px;
-  font-weight: 700;
-  opacity: 0.6;
-  margin-left: 2px;
-}
-
-.tier-card__list {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  margin-bottom: 18px;
-}
-
-.tier-card__list li {
-  display: flex;
-  gap: 8px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  font-weight: 600;
-  color: #17131f;
-}
-
-.tier-card__tick {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 999px;
-  background: #17131f;
-  color: #fff;
-  display: grid;
-  place-items: center;
-  margin-top: 1px;
-}
-
-.tier-card__tick svg {
-  width: 9px;
-  height: 9px;
-}
-
+.tier-card--featured { border-color: var(--ui-signal); }
+.tier-card:hover { border-color: var(--ui-muted); box-shadow: 0 10px 30px #1717170d; }
+.tier-card--featured:hover { border-color: var(--ui-signal); }
+.tier-card__head, .tier-card__price, .tier-card__list li,
+.tier-card__cta, .tier-card__meta, .tier-card__commission { display: flex; align-items: center; gap: 8px; }
+.tier-card__head { flex-wrap: wrap; gap: 10px; }
+.tier-card__tag, .tier-card__star { font-size: 12px; font-weight: 600; border-radius: 7px; padding: 4px 9px; }
+.tier-card__star { color: var(--ui-link); background: var(--ui-brand-soft); }
+.tier-card__tag { color: var(--ui-muted); background: var(--ui-surface-muted); margin-left: auto; align-self: center; }
+.tier-card__name { color: var(--ui-ink); flex: 1 1 130px; font-size: 18px; font-weight: 700; line-height: 1.4; }
+.tier-card__desc { color: var(--ui-muted); font-size: 14px; margin-top: 12px; white-space: pre-line; }
+.tier-card__rule { margin: 12px 0; }
+.tier-card__price { align-items: baseline; line-height: 1; gap: 4px; flex-wrap: wrap; }
+.tier-card__price b { font-size: 36px; font-weight: 700; letter-spacing: -.03em; }
+.tier-card__price i { font-size: 14px; font-style: normal; color: var(--ui-muted); }
+.tier-card__currency { font-weight: 700; font-size: 21px; }
+.tier-card__list { margin: 22px 0 26px; font-size: 14px; color: var(--ui-muted); display: grid; gap: 9px; }
+.tier-card__tick { width: 17px; background: var(--ui-surface-muted); color: var(--ui-ink); border-radius: 50%; flex: none; padding: 3px; }
 .tier-card__cta {
-  margin-top: auto;
-  height: 44px;
-  border-radius: 11px;
-  border: 2px solid #17131f;
-  background: #17131f;
-  color: #fff;
-  font-family: inherit;
-  font-size: 13.5px;
-  font-weight: 800;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
   justify-content: center;
-  gap: 8px;
-  transition: background 0.14s ease-out, color 0.14s ease-out;
+  margin-top: auto;
+  border-radius: 11px;
+  min-height: 45px;
+  background: var(--ui-surface-muted);
+  border: 1px solid var(--ui-line);
+  color: var(--ui-ink);
+  font-weight: 650;
+  font-size: 14px;
 }
-
-.tier-card__cta:hover:not(:disabled) {
-  background: #fff;
-  color: #17131f;
+.tier-card--featured .tier-card__cta, .tier-card__cta:hover { background: var(--ui-ink); color: var(--ui-surface); border-color: transparent; }
+.tier-card__cta:disabled { color: var(--ui-muted); background: var(--ui-surface-muted); cursor: not-allowed; }
+.tier-card__meta, .tier-card__commission { justify-content: space-between; margin-top: 12px; color: var(--ui-muted); font-size: 12px; }
+.tier-card__commission-amt { font-size: 14px; font-weight: 650; color: var(--ui-link); }
+@container (max-width: 300px) {
+  .tier-card__head { align-items: start; }
+  .tier-card__star { order: -1; margin-right: 55%; }
+  .tier-card__name { flex-basis: calc(100% - 44px); font-size: 16px; }
 }
-
-.tier-card__cta:disabled {
-  cursor: not-allowed;
-  background: rgba(23, 19, 31, 0.12);
-  border-color: rgba(23, 19, 31, 0.24);
-  color: rgba(23, 19, 31, 0.5);
-}
-
-.tier-card__meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 9px;
-  font-size: 11px;
-  font-weight: 700;
-  color: rgba(23, 19, 31, 0.6);
-}
-
-.tier-card__commission {
-  margin-top: 10px;
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  border: 1.5px dashed rgba(23, 19, 31, 0.4);
-  border-radius: 9px;
-  padding: 9px 11px;
-  font-size: 11px;
-  color: rgba(23, 19, 31, 0.7);
-}
-
-.tier-card__commission-amt {
-  font-size: 15px;
-  font-weight: 800;
-  color: #0f6e56;
-}
-
-.tier-card__commission-amt i {
-  margin-left: 5px;
-  font-style: normal;
-  font-size: 11px;
-  font-weight: 400;
-  color: rgba(23, 19, 31, 0.5);
-}
-</style>
-
-<style>
-/* 深色页上卡片仍是浅底，只有投影换成米白，保持「贴在纸上」的观感。
-   深色覆盖必须写在非 scoped 块（scoped 会把 .dark 前缀编译掉）。 */
-.dark .tier-card {
-  --tc-shadow: #f2ecdd;
-}
-
-.dark .tier-card__star {
-  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.45);
+@media (max-width: 600px) {
+  .tier-card { padding: 18px; }
+  .tier-card__name { font-size: 16px; }
+  .tier-card__price b { font-size: 30px; }
+  .tier-card__list { margin: 15px 0 18px; font-size: 13px; gap: 5px; }
+  .tier-card__desc { font-size: 13px; }
+  .tier-card__rule { margin: 8px 0; }
 }
 </style>

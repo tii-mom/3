@@ -12,12 +12,12 @@
           <div class="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/92 to-slate-950/60"></div>
           <div class="absolute inset-0 flex items-center p-6 sm:p-10">
             <div class="max-w-xl rounded-2xl border border-white/15 bg-slate-950/55 p-5 text-white shadow-2xl backdrop-blur-md sm:p-6">
-              <p class="mb-3 inline-flex rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-orange-100 backdrop-blur">3API 商城</p>
+              <p class="mb-3 inline-flex rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-primary-100 backdrop-blur">3API 商城</p>
               <h1 class="text-2xl font-bold tracking-tight sm:text-4xl">{{ activeBanner.title }}</h1>
               <p class="mt-3 text-sm leading-6 text-white/90 sm:text-base">{{ activeBanner.subtitle }}</p>
               <button
                 v-if="activeBanner.product_id"
-                class="mt-5 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-gray-950 shadow-lg transition hover:-translate-y-0.5 hover:bg-orange-50"
+                class="mt-5 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-gray-950 shadow-lg transition hover:-translate-y-0.5 hover:bg-primary-50"
                 @click="scrollToProduct(activeBanner.product_id)"
               >
                 {{ activeBanner.button_text || '立即查看' }}
@@ -26,11 +26,9 @@
           </div>
         </div>
         <div v-else class="relative isolate flex min-h-56 items-center overflow-hidden bg-slate-950 p-6 text-white sm:p-10">
-          <div class="absolute inset-0 bg-[radial-gradient(circle_at_22%_18%,rgba(251,146,60,0.16),transparent_26rem)]"></div>
-          <div class="absolute inset-0 bg-[linear-gradient(135deg,rgba(15,23,42,0.96),rgba(2,6,23,0.88))]"></div>
-          <div class="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent"></div>
+          <div class="shop-landscape absolute inset-0" aria-hidden="true"></div>
           <div class="relative max-w-2xl">
-            <p class="mb-3 inline-flex rounded-full border border-orange-200/30 bg-orange-300/15 px-3 py-1 text-sm font-semibold text-orange-100 shadow-sm">3API 商城</p>
+            <p class="mb-3 inline-flex rounded-full border border-primary-200/30 bg-primary-300/15 px-3 py-1 text-sm font-semibold text-primary-100 shadow-sm">3API 商城</p>
             <h1 class="text-2xl font-bold tracking-tight text-white sm:text-4xl">购买平台商品，付款后等待后台处理</h1>
             <p class="mt-3 max-w-xl text-sm font-medium leading-6 text-slate-200 sm:text-base">精选平台商品，支付成功后生成订单；管理员处理发货，推广返点进入你的推广钱包。</p>
           </div>
@@ -43,7 +41,7 @@
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">与官网首页同一套商品。选择商品后直接付款，支付成功后会进入订单，等待管理员处理发货。</p>
           <p
             v-if="walletEligible"
-            class="mt-2 inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-700 dark:border-orange-500/20 dark:bg-orange-500/10 dark:text-orange-300"
+            class="mt-2 inline-flex items-center gap-1.5 rounded-full border border-primary-200 bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-700 dark:border-primary-500/20 dark:bg-primary-500/10 dark:text-primary-300"
           >
             返点余额 ¥{{ formatMoney(walletAvailableMinor) }} 可在下单时抵扣
           </p>
@@ -63,8 +61,8 @@
           type="button"
           class="rounded-full px-4 py-2 text-sm font-medium transition"
           :class="catalogTab === tab.value
-            ? 'bg-orange-500 text-white shadow-sm'
-            : 'border border-gray-200 bg-white text-gray-600 hover:border-orange-200 hover:text-orange-600 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300'"
+            ? 'bg-primary-600 text-white shadow-sm'
+            : 'border border-gray-200 bg-white text-gray-600 hover:border-primary-200 hover:text-primary-600 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300'"
           @click="catalogTab = tab.value"
         >
           {{ tab.label }}
@@ -78,7 +76,7 @@
             <h2 class="mt-1 text-lg font-bold text-gray-950 dark:text-white">购买后需要帮助，可以联系平台客服</h2>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">付款、发货、安装、使用问题，都可以通过下面的客服信息处理。</p>
           </div>
-          <div class="rounded-2xl border border-orange-200 bg-white/85 px-4 py-3 text-sm shadow-sm dark:border-dark-700 dark:bg-dark-800">
+          <div class="rounded-2xl border border-primary-200 bg-white/85 px-4 py-3 text-sm shadow-sm dark:border-dark-700 dark:bg-dark-800">
             <div class="text-xs font-semibold text-gray-500 dark:text-gray-400">客服信息</div>
             <div class="mt-1 whitespace-pre-wrap break-words font-semibold text-gray-950 dark:text-white">{{ afterSalesContact || '管理员暂未填写客服联系方式，请前往后台系统设置补充。' }}</div>
           </div>
@@ -117,7 +115,7 @@
             class="shop-copy-btn"
             @click.stop="copyProductPromotionLink(product)"
           >
-            复制推广链接 · 返 {{ (product.commission_bps / 100).toFixed(0) }}%
+            复制推广链接 · 赚 ¥{{ formatCommissionAmount(product.price_cny_minor, product.commission_bps) }}
           </button>
         </div>
       </div>
@@ -151,14 +149,14 @@
               <div class="flex items-center gap-3 sm:justify-end">
                 <div class="text-right">
                   <div class="text-sm font-bold text-gray-950 dark:text-white">¥{{ formatMoney(order.snapshot_price_cny_minor) }}</div>
-                  <div v-if="order.wallet_applied_cny_minor > 0" class="text-xs text-orange-600 dark:text-orange-300">
+                  <div v-if="order.wallet_applied_cny_minor > 0" class="text-xs text-primary-600 dark:text-primary-300">
                     返点抵扣 ¥{{ formatMoney(order.wallet_applied_cny_minor) }}<template v-if="order.payable_cny_minor > 0"> · 实付 ¥{{ formatMoney(order.payable_cny_minor) }}</template>
                   </div>
                 </div>
                 <button
                   v-if="needsDelivery(order) && order.status !== 'pending'"
                   type="button"
-                  class="rounded-xl bg-orange-500 px-3 py-2 text-xs font-semibold text-white transition hover:bg-orange-600"
+                  class="rounded-xl bg-primary-500 px-3 py-2 text-xs font-semibold text-white transition hover:bg-primary-600"
                   @click="openDeliveryDialog(order)"
                 >
                   {{ deliverySubmitted(order) ? '重新提交' : '提交资料' }}
@@ -179,7 +177,7 @@
 
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4 dark:border-dark-700">
           <p class="text-xs text-gray-500 dark:text-gray-400">在官网首页以免登录方式下过单？输入订单号和联系方式即可归入这里统一管理。</p>
-          <button type="button" class="rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 transition hover:border-orange-200 hover:text-orange-600 dark:border-dark-600 dark:text-gray-300" @click="claimDialog.open = true">
+          <button type="button" class="rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 transition hover:border-primary-200 hover:text-primary-600 dark:border-dark-600 dark:text-gray-300" @click="claimDialog.open = true">
             认领订单
           </button>
         </div>
@@ -237,21 +235,21 @@
             type="button"
             class="flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition"
             :class="checkoutDialog.useWallet
-              ? 'border-orange-300 bg-orange-50 dark:border-orange-500/30 dark:bg-orange-500/10'
+              ? 'border-primary-300 bg-primary-50 dark:border-primary-500/30 dark:bg-primary-500/10'
               : 'border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800'"
             @click="checkoutDialog.useWallet = !checkoutDialog.useWallet"
           >
             <span class="flex items-center gap-2.5">
               <span
                 class="inline-flex h-5 w-5 items-center justify-center rounded-md border text-xs font-bold"
-                :class="checkoutDialog.useWallet ? 'border-orange-500 bg-orange-500 text-white' : 'border-gray-300 text-transparent dark:border-dark-500'"
+                :class="checkoutDialog.useWallet ? 'border-primary-500 bg-primary-500 text-white' : 'border-gray-300 text-transparent dark:border-dark-500'"
               >✓</span>
               <span>
                 <span class="block text-sm font-semibold text-gray-950 dark:text-white">使用返点余额抵扣</span>
                 <span class="block text-xs text-gray-500 dark:text-gray-400">可用 ¥{{ formatMoney(walletAvailableMinor) }}</span>
               </span>
             </span>
-            <span class="shrink-0 text-sm font-semibold" :class="checkoutDialog.useWallet ? 'text-orange-600 dark:text-orange-300' : 'text-gray-400 dark:text-gray-500'">
+            <span class="shrink-0 text-sm font-semibold" :class="checkoutDialog.useWallet ? 'text-primary-600 dark:text-primary-300' : 'text-gray-400 dark:text-gray-500'">
               <template v-if="checkoutDialog.useWallet">-¥{{ formatMoney(walletAppliedMinor) }}</template>
               <template v-else>不使用</template>
             </span>
@@ -261,7 +259,7 @@
             <div class="flex items-center justify-between text-gray-500 dark:text-gray-400">
               <span>商品金额</span><span>¥{{ formatMoney(checkoutPriceMinor) }}</span>
             </div>
-            <div v-if="walletAppliedMinor > 0" class="flex items-center justify-between text-orange-600 dark:text-orange-300">
+            <div v-if="walletAppliedMinor > 0" class="flex items-center justify-between text-primary-600 dark:text-primary-300">
               <span>返点余额抵扣</span><span>-¥{{ formatMoney(walletAppliedMinor) }}</span>
             </div>
             <div class="flex items-center justify-between border-t border-dashed border-gray-200 pt-2 text-base font-bold text-gray-950 dark:border-dark-700 dark:text-white">
@@ -325,6 +323,7 @@ import { decidePaymentLaunch, getVisibleMethods, normalizeVisibleMethod } from '
 import { useClipboard } from '@/composables/useClipboard'
 import type { MethodLimit, OrderType } from '@/types/payment'
 import type { UserAffiliateDetail } from '@/types'
+import { buildProductPromotionLink, formatCommissionAmount } from '@/utils/promotion'
 
 const appStore = useAppStore()
 const route = useRoute()
@@ -545,17 +544,9 @@ watch(checkoutPayableMinor, () => {
   }
 })
 
-function buildProductPromotionLink(product: ShopProduct): string {
-  const code = inviteDetail.value?.aff_code?.trim()
-  if (!code || typeof window === 'undefined') return ''
-  const url = new URL('/shop', window.location.origin || 'https://3api.shop')
-  url.searchParams.set('product', String(product.id))
-  url.searchParams.set('aff', code)
-  return url.toString()
-}
-
 async function copyProductPromotionLink(product: ShopProduct) {
-  const link = buildProductPromotionLink(product)
+  const origin = typeof window === 'undefined' ? '' : window.location.origin
+  const link = buildProductPromotionLink(product, inviteDetail.value?.aff_code, origin)
   if (!link) {
     appStore.showToast('warning', '推广码暂未获取，请稍后再试', 2500)
     return
@@ -814,6 +805,13 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.shop-landscape {
+  background: linear-gradient(90deg, #171718 25%, #171718ef 45%, transparent 86%), url('/membership.webp') 103% 45% / 48% auto no-repeat, #242425;
+}
+@media (max-width: 1200px) {
+  .shop-landscape { background: linear-gradient(90deg, #171718, #171718b8), url('/membership.webp') right center / auto 115% no-repeat, #242425; }
+}
+
 /* 商品网格：与官网首页 #plans 同一套 4 列自适配栅格（228px 起） */
 .shop-grid {
   display: grid;

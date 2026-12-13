@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-5">
     <!-- Date Range Filter -->
-    <div class="border border-gray-200 bg-white p-3 sm:p-4 dark:border-dark-700 dark:bg-dark-900">
+    <div class="rounded-2xl border border-gray-200 bg-white p-3 sm:p-4 dark:border-dark-700 dark:bg-dark-900">
       <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
           <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('dashboard.timeRange') }}:</span>
@@ -81,7 +81,7 @@ const modelData = computed(() => !props.models?.length ? null : {
   labels: props.models.map((m: ModelStat) => m.model),
   datasets: [{
     data: props.models.map((m: ModelStat) => m.total_tokens),
-    backgroundColor: ['#D85A28', '#1B1D20', '#7A7D80', '#B8B6AF', '#E3A17E', '#55585B', '#D9D8D2', '#8A4A2C']
+    backgroundColor: ['#f36231', '#318783', '#7287cc', '#e2ac42', '#9882c8', '#489176', '#ED7590', '#5A70B1']
   }]
 })
 

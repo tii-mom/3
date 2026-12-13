@@ -12,7 +12,7 @@
         </button>
       </header>
 
-      <div v-if="loading" class="grid grid-cols-2 gap-px overflow-hidden border border-gray-200 bg-gray-200 lg:grid-cols-4 dark:border-dark-700 dark:bg-dark-700" aria-busy="true">
+      <div v-if="loading" class="dashboard-metrics" aria-busy="true">
         <div v-for="item in 8" :key="item" class="h-28 animate-pulse bg-white p-4 dark:bg-dark-900">
           <div class="h-3 w-20 bg-gray-100 dark:bg-dark-700" />
           <div class="mt-4 h-7 w-28 bg-gray-100 dark:bg-dark-700" />

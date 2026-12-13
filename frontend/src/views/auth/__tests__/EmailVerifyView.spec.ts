@@ -453,4 +453,96 @@ describe('EmailVerifyView', () => {
     expect(apiClientPostMock).not.toHaveBeenCalled()
     expect(pushMock).toHaveBeenCalledWith('/dashboard')
   })
+
+  it('shows login and password reset links when the email is already registered', async () => {
+    sessionStorage.setItem(
+      'register_data',
+      JSON.stringify({ email: 'taken@example.com', password: 'secret-789' })
+    )
+    sendVerifyCodeMock.mockRejectedValue({
+      status: 409,
+      reason: 'EMAIL_EXISTS',
+      message: 'email already exists',
+    })
+
+    const wrapper = mount(EmailVerifyView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
+          Icon: true,
+          TurnstileWidget: true,
+          transition: false,
+        },
+      },
+    })
+
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('auth.emailAlreadyRegistered')
+    expect(wrapper.get('[data-testid="existing-email-login"]').text()).toBe('auth.signIn')
+    expect(wrapper.get('[data-testid="existing-email-reset"]').text()).toBe('auth.forgotPassword')
+    expect(wrapper.find('#code').exists()).toBe(false)
+    expect(sessionStorage.getItem('register_data')).toBeNull()
+    expect(showErrorMock).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="existing-email-login"]').trigger('click')
+    expect(pushMock).toHaveBeenCalledWith('/login')
+
+    await wrapper.get('[data-testid="existing-email-reset"]').trigger('click')
+    expect(pushMock).toHaveBeenCalledWith('/forgot-password')
+  })
+
+  it('localizes the verification code cooldown error', async () => {
+    sessionStorage.setItem(
+      'register_data',
+      JSON.stringify({ email: 'fresh@example.com', password: 'secret-456' })
+    )
+    sendVerifyCodeMock.mockRejectedValue({
+      status: 429,
+      reason: 'VERIFY_CODE_TOO_FREQUENT',
+      message: 'please wait before requesting a new code',
+    })
+
+    mount(EmailVerifyView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
+          Icon: true,
+          TurnstileWidget: true,
+          transition: false,
+        },
+      },
+    })
+
+    await flushPromises()
+
+    expect(showErrorMock).toHaveBeenCalledWith('auth.verifyCodeTooFrequent')
+  })
+
+  it('keeps the countdown instead of auto-resending after a quick remount', async () => {
+    sessionStorage.setItem(
+      'register_data',
+      JSON.stringify({ email: 'fresh@example.com', password: 'secret-456' })
+    )
+    const mountView = () => mount(EmailVerifyView, {
+      global: {
+        stubs: {
+          AuthLayout: { template: '<div><slot /><slot name="footer" /></div>' },
+          Icon: true,
+          TurnstileWidget: true,
+          transition: false,
+        },
+      },
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+    expect(sendVerifyCodeMock).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+
+    const remounted = mountView()
+    await flushPromises()
+    expect(sendVerifyCodeMock).toHaveBeenCalledTimes(1)
+    expect(remounted.text()).toContain('auth.resendCountdown')
+  })
 })

@@ -1,8 +1,5 @@
 <template>
   <div class="app-shell-redesign min-h-screen bg-gray-50 dark:bg-dark-950">
-    <!-- Background Decoration -->
-    <div class="app-shell-grid pointer-events-none fixed inset-0"></div>
-
     <!-- Sidebar -->
     <AppSidebar />
 

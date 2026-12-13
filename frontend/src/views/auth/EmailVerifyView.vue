@@ -12,6 +12,46 @@
         </p>
       </div>
 
+      <!-- Email Already Registered -->
+      <div
+        v-if="emailAlreadyRegistered"
+        class="rounded-xl border border-amber-200 bg-amber-50 p-6 dark:border-amber-800/50 dark:bg-amber-900/20"
+        role="alert"
+      >
+        <div class="flex flex-col items-center gap-4 text-center">
+          <div class="flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-800/50">
+            <Icon name="exclamationCircle" size="lg" class="text-amber-600 dark:text-amber-400" />
+          </div>
+          <div>
+            <h3 class="text-lg font-semibold text-amber-800 dark:text-amber-200">
+              {{ t('auth.emailAlreadyRegistered') }}
+            </h3>
+            <p class="mt-2 text-sm text-amber-700 dark:text-amber-300">
+              {{ t('auth.emailAlreadyRegisteredDesc') }}
+            </p>
+          </div>
+          <div class="flex w-full flex-col gap-3 sm:flex-row">
+            <button
+              type="button"
+              data-testid="existing-email-login"
+              class="btn btn-primary flex-1"
+              @click="goToLogin"
+            >
+              {{ t('auth.signIn') }}
+            </button>
+            <button
+              type="button"
+              data-testid="existing-email-reset"
+              class="btn btn-secondary flex-1"
+              @click="goToForgotPassword"
+            >
+              {{ t('auth.forgotPassword') }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <template v-if="!emailAlreadyRegistered">
       <!-- No Data Warning -->
       <div
         v-if="!hasRegisterData"
@@ -130,11 +170,13 @@
           </button>
         </div>
       </form>
+      </template>
     </div>
 
     <!-- Footer -->
     <template #footer>
       <button
+        v-if="!emailAlreadyRegistered"
         @click="handleBack"
         class="flex items-center gap-2 text-gray-500 transition-colors hover:text-gray-700 dark:text-dark-400 dark:hover:text-gray-300"
       >
@@ -187,6 +229,7 @@ const appStore = useAppStore()
 const isLoading = ref<boolean>(false)
 const isSendingCode = ref<boolean>(false)
 const errorMessage = ref<string>('')
+const emailAlreadyRegistered = ref<boolean>(false)
 const codeSent = ref<boolean>(false)
 const verifyCode = ref<string>('')
 const countdown = ref<number>(0)
@@ -302,9 +345,17 @@ onMounted(async () => {
     console.error('Failed to load public settings:', error)
   }
 
-  // Auto-send verification code if we have valid data
+  // Auto-send verification code if we have valid data.
+  // A quick remount within the cooldown window keeps the previous countdown
+  // instead of re-requesting a code that the server would reject.
   if (hasRegisterData.value) {
-    await sendCode()
+    const remaining = getRemainingCooldown()
+    if (remaining > 0) {
+      codeSent.value = true
+      startCountdown(remaining)
+    } else {
+      await sendCode()
+    }
   }
 })
 
@@ -353,6 +404,22 @@ function onTurnstileError(): void {
   errors.value.turnstile = t('auth.turnstileFailed')
 }
 
+function getRemainingCooldown(): number {
+  const raw = sessionStorage.getItem('verify_code_sent_at')
+  if (!raw) {
+    return 0
+  }
+  try {
+    const sent = JSON.parse(raw) as { email?: string; at?: number }
+    if (sent.email !== email.value || typeof sent.at !== 'number') {
+      return 0
+    }
+    return Math.max(0, Math.ceil((sent.at + 60000 - Date.now()) / 1000))
+  } catch {
+    return 0
+  }
+}
+
 function isPendingOAuthFlow(): boolean {
   return Boolean(pendingProvider.value.trim())
 }
@@ -391,6 +458,48 @@ function persistPendingOAuthSession(provider: string, redirect?: string): void {
     provider: provider.trim() || pendingProvider.value.trim(),
     redirect: redirect || pendingRedirect.value || undefined,
   })
+}
+
+// ==================== Auth Error Helpers ====================
+
+type AuthErrorLike = {
+  reason?: string
+  code?: string | number
+  message?: string
+  response?: { data?: { reason?: string; message?: string; detail?: string } }
+}
+
+function getAuthErrorReason(error: unknown): string {
+  const err = (error || {}) as AuthErrorLike
+  const reason = err.reason || err.response?.data?.reason
+  if (typeof reason === 'string' && reason.trim()) {
+    return reason.trim().toUpperCase()
+  }
+  const code = typeof err.code === 'string' ? err.code.toUpperCase() : ''
+  const raw = [
+    err.message,
+    err.response?.data?.detail,
+    err.response?.data?.message
+  ].join(' ').toLowerCase()
+  if (code === 'EMAIL_EXISTS' || raw.includes('email already exists')) {
+    return 'EMAIL_EXISTS'
+  }
+  if (
+    code === 'VERIFY_CODE_TOO_FREQUENT' ||
+    raw.includes('verify_code_too_frequent') ||
+    raw.includes('please wait before requesting a new code')
+  ) {
+    return 'VERIFY_CODE_TOO_FREQUENT'
+  }
+  return ''
+}
+
+function goToLogin(): void {
+  void router.push('/login')
+}
+
+function goToForgotPassword(): void {
+  void router.push('/forgot-password')
 }
 
 // ==================== Send Code ====================
@@ -433,15 +542,27 @@ async function sendCode(): Promise<void> {
 
     codeSent.value = true
     startCountdown(response.countdown)
+    sessionStorage.setItem(
+      'verify_code_sent_at',
+      JSON.stringify({ email: email.value, at: Date.now() })
+    )
 
     // Reset turnstile state（token 已使用，清除以避免重复使用）
     initialTurnstileToken.value = ''
     showResendTurnstile.value = false
     resendTurnstileToken.value = ''
   } catch (error: unknown) {
-    errorMessage.value = buildAuthErrorMessage(error, {
-      fallback: t('auth.sendCodeFailed')
-    })
+    const reason = getAuthErrorReason(error)
+    if (reason === 'EMAIL_EXISTS') {
+      emailAlreadyRegistered.value = true
+      sessionStorage.removeItem('register_data')
+      return
+    }
+    errorMessage.value = reason === 'VERIFY_CODE_TOO_FREQUENT'
+      ? t('auth.verifyCodeTooFrequent')
+      : buildAuthErrorMessage(error, {
+          fallback: t('auth.sendCodeFailed')
+        })
 
     appStore.showError(errorMessage.value)
   } finally {
@@ -548,6 +669,7 @@ async function handleVerify(): Promise<void> {
 
     // Clear session data
     sessionStorage.removeItem('register_data')
+    sessionStorage.removeItem('verify_code_sent_at')
     clearAllAffiliateReferralCodes()
 
     // Show success toast
@@ -556,6 +678,11 @@ async function handleVerify(): Promise<void> {
     // Redirect to dashboard
     await router.push(pendingRedirect.value || '/dashboard')
   } catch (error: unknown) {
+    if (getAuthErrorReason(error) === 'EMAIL_EXISTS') {
+      emailAlreadyRegistered.value = true
+      sessionStorage.removeItem('register_data')
+      return
+    }
     errorMessage.value = buildAuthErrorMessage(error, {
       fallback: t('auth.verifyFailed')
     })
@@ -569,6 +696,7 @@ async function handleVerify(): Promise<void> {
 function handleBack(): void {
   // Clear session data
   sessionStorage.removeItem('register_data')
+  sessionStorage.removeItem('verify_code_sent_at')
 
   // Go back to registration
   router.push('/register')

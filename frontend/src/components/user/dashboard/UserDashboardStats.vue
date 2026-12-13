@@ -1,5 +1,5 @@
 <template>
-  <section class="grid gap-px overflow-hidden border border-gray-200 bg-gray-200 sm:grid-cols-2 xl:grid-cols-4 dark:border-dark-700 dark:bg-dark-700">
+  <section class="dashboard-metrics">
     <article v-if="!isSimple" class="bg-white p-4 sm:p-5 dark:bg-dark-900">
       <div class="flex items-center justify-between gap-3">
         <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('dashboard.balance') }}</p>
@@ -37,7 +37,7 @@
     </article>
   </section>
 
-  <section class="grid grid-cols-2 gap-px overflow-hidden border border-gray-200 bg-gray-200 lg:grid-cols-4 dark:border-dark-700 dark:bg-dark-700">
+  <section class="dashboard-metrics">
     <article class="min-w-0 bg-white p-4 dark:bg-dark-900">
       <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('dashboard.todayTokens') }}</p>
       <p class="mt-2 font-mono text-xl font-semibold tabular-nums text-gray-950 dark:text-white">{{ formatTokens(stats?.today_tokens || 0) }}</p>

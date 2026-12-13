@@ -5,7 +5,7 @@
     </div>
     <div class="divide-y divide-gray-100 px-4 dark:divide-dark-700">
       <button @click="router.push('/keys')" class="group flex min-h-16 w-full items-center gap-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500">
-        <div class="flex h-9 w-9 flex-shrink-0 items-center justify-center border border-gray-200 text-primary-600 dark:border-dark-600 dark:text-primary-400">
+        <div class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-gray-200 text-primary-600 dark:border-dark-600 dark:text-primary-400">
           <Icon name="key" size="lg" class="text-primary-600 dark:text-primary-400" />
         </div>
         <div class="min-w-0 flex-1">
@@ -20,7 +20,7 @@
       </button>
 
       <button @click="router.push('/usage')" class="group flex min-h-16 w-full items-center gap-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500">
-        <div class="flex h-9 w-9 flex-shrink-0 items-center justify-center border border-gray-200 text-primary-600 dark:border-dark-600 dark:text-primary-400">
+        <div class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-gray-200 text-primary-600 dark:border-dark-600 dark:text-primary-400">
           <Icon name="chart" size="lg" />
         </div>
         <div class="min-w-0 flex-1">
@@ -35,7 +35,7 @@
       </button>
 
       <button v-if="canUseBatchImage" @click="router.push('/batch-image')" class="group flex min-h-16 w-full items-center gap-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500">
-        <div class="flex h-9 w-9 flex-shrink-0 items-center justify-center border border-gray-200 text-primary-600 dark:border-dark-600 dark:text-primary-400">
+        <div class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-gray-200 text-primary-600 dark:border-dark-600 dark:text-primary-400">
           <Icon name="sparkles" size="lg" />
         </div>
         <div class="min-w-0 flex-1">
@@ -50,7 +50,7 @@
       </button>
 
       <button @click="router.push('/redeem')" class="group flex min-h-16 w-full items-center gap-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500">
-        <div class="flex h-9 w-9 flex-shrink-0 items-center justify-center border border-gray-200 text-primary-600 dark:border-dark-600 dark:text-primary-400">
+        <div class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-gray-200 text-primary-600 dark:border-dark-600 dark:text-primary-400">
           <Icon name="gift" size="lg" />
         </div>
         <div class="min-w-0 flex-1">

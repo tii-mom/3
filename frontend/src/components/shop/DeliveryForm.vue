@@ -245,7 +245,7 @@ async function submit() {
 .delivery__field input:focus,
 .delivery__field textarea:focus,
 .delivery__field select:focus {
-  border-color: rgba(216, 90, 40, 0.6);
+  border-color: rgba(255, 80, 31, 0.6);
 }
 
 .delivery__hint {
@@ -265,7 +265,7 @@ async function submit() {
   height: 40px;
   border: none;
   border-radius: 9px;
-  background: #d85a28;
+  background: var(--ui-brand);
   color: #fff;
   font-size: 14px;
   cursor: pointer;

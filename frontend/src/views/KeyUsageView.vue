@@ -528,7 +528,7 @@ function setDailyUsageDays(days: 7 | 30 | 90) {
 
 const CIRCUMFERENCE = 2 * Math.PI * 68
 const RING_GRADIENTS = [
-  { from: '#ff7d24', to: '#fdba74' },
+  { from: '#c7390a', to: '#ff996e' },
   { from: '#f43f5e', to: '#fecdd3' },
   { from: '#10B981', to: '#6EE7B7' },
   { from: '#F59E0B', to: '#FCD34D' },
@@ -947,7 +947,7 @@ onUnmounted(() => {
 }
 .input-ring:focus {
   box-shadow: 0 0 0 3px rgba(255, 125, 36, 0.2);
-  border-color: #ff7d24;
+  border-color: #c7390a;
   outline: none;
 }
 

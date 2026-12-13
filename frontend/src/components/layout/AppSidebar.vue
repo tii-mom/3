@@ -1186,14 +1186,14 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   border-radius: 9px;
-  background: var(--ui-surface-muted);
-  color: var(--ui-muted);
+  background: transparent;
+  color: inherit;
   transition: background 180ms ease, color 180ms ease, transform 180ms ease;
 }
 
 .sidebar-link:hover .sidebar-link__icon {
-  background: color-mix(in srgb, var(--ui-brand) 12%, var(--ui-surface-muted));
-  color: var(--ui-ink);
+  background: transparent;
+  color: #fff;
 }
 
 .sidebar-link__icon--sm {
@@ -1212,21 +1212,11 @@ onBeforeUnmount(() => {
   height: 1rem;
 }
 
-/* 激活态：色块填充品牌橙，白字 */
-.app-sidebar-redesign .sidebar-link-active .sidebar-link__icon {
-  background: var(--ui-brand);
-  color: #fff;
-  box-shadow: 0 4px 10px color-mix(in srgb, var(--ui-brand) 30%, transparent);
-}
-
-/* featured（api / company / shop）：色块用各自强调色 */
+/* Keep the icon aligned when the navigation collapses. */
 .app-sidebar-redesign .sidebar-link-featured .sidebar-link__icon {
-  background: color-mix(in srgb, var(--sidebar-feature-accent) 16%, var(--ui-surface));
   color: var(--sidebar-feature-fg);
 }
-
-.app-sidebar-redesign .sidebar-link-featured.sidebar-link-active .sidebar-link__icon {
-  background: var(--sidebar-feature-accent);
-  color: #fff;
+.app-sidebar-redesign .sidebar-link-active .sidebar-link__icon {
+  color: #ff8156;
 }
 </style>

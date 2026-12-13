@@ -1,8 +1,8 @@
 <template>
   <AppLayout>
-    <div class="space-y-6">
+    <div class="admin-dashboard space-y-4">
       <!-- Loading State -->
-      <div v-if="loading" class="grid grid-cols-2 gap-px overflow-hidden border border-gray-200 bg-gray-200 lg:grid-cols-4 dark:border-dark-700 dark:bg-dark-700" role="status" :aria-label="t('common.loading')">
+      <div v-if="loading" class="dashboard-metrics" role="status" :aria-label="t('common.loading')">
         <div v-for="item in 8" :key="item" class="min-h-24 bg-white p-4 motion-safe:animate-pulse dark:bg-dark-900">
           <div class="h-3 w-20 bg-gray-200 dark:bg-dark-700"></div>
           <div class="mt-4 h-7 w-24 bg-gray-200 dark:bg-dark-700"></div>
@@ -12,7 +12,7 @@
 
       <template v-else-if="stats">
         <!-- Row 1: Core Stats -->
-        <section class="grid grid-cols-2 gap-px overflow-hidden border border-gray-200 bg-gray-200 lg:grid-cols-4 dark:border-dark-700 dark:bg-dark-700">
+        <section class="dashboard-metrics">
           <!-- Total API Keys -->
           <article class="bg-white p-4 dark:bg-dark-900">
             <div class="flex items-center gap-3">
@@ -100,7 +100,7 @@
         </section>
 
         <!-- Row 2: Token Stats -->
-        <section class="grid grid-cols-2 gap-px overflow-hidden border border-gray-200 bg-gray-200 lg:grid-cols-4 dark:border-dark-700 dark:bg-dark-700">
+        <section class="dashboard-metrics">
           <!-- Today Tokens -->
           <article class="bg-white p-4 dark:bg-dark-900">
             <div class="flex items-center gap-3">
@@ -220,94 +220,10 @@
           </article>
         </section>
 
-        <!-- Quick Actions -->
-        <div class="card p-4">
-          <div class="mb-3 flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-gray-900 dark:text-white">
-              {{ t('admin.dashboard.quickActions') }}
-            </h2>
-          </div>
-          <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <button
-              type="button"
-              class="group flex items-center gap-3 border border-gray-200 bg-gray-50 p-3 text-left transition-colors hover:border-primary-300 hover:bg-primary-50 dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-800 dark:hover:bg-primary-950/20"
-              @click="router.push('/admin/users')"
-            >
-              <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center border border-gray-200 bg-white text-primary-600 dark:border-dark-700 dark:bg-dark-900 dark:text-primary-400">
-                <Icon name="users" size="md" :stroke-width="2" />
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block text-sm font-medium text-gray-900 dark:text-white">
-                  {{ t('admin.dashboard.manageUsers') }}
-                </span>
-                <span class="block text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.viewUserAccounts') }}
-                </span>
-              </span>
-              <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-primary-600" />
-            </button>
-            <button
-              type="button"
-              class="group flex items-center gap-3 border border-gray-200 bg-gray-50 p-3 text-left transition-colors hover:border-primary-300 hover:bg-primary-50 dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-800 dark:hover:bg-primary-950/20"
-              @click="router.push('/admin/accounts')"
-            >
-              <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center border border-gray-200 bg-white text-primary-600 dark:border-dark-700 dark:bg-dark-900 dark:text-primary-400">
-                <Icon name="server" size="md" :stroke-width="2" />
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block text-sm font-medium text-gray-900 dark:text-white">
-                  {{ t('admin.dashboard.manageAccounts') }}
-                </span>
-                <span class="block text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.configureAiAccounts') }}
-                </span>
-              </span>
-              <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-primary-600" />
-            </button>
-            <button
-              v-if="canUseBatchImage"
-              type="button"
-              class="group flex items-center gap-3 border border-gray-200 bg-gray-50 p-3 text-left transition-colors hover:border-primary-300 hover:bg-primary-50 dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-800 dark:hover:bg-primary-950/20"
-              @click="router.push('/batch-image')"
-            >
-              <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center border border-gray-200 bg-white text-primary-600 dark:border-dark-700 dark:bg-dark-900 dark:text-primary-400">
-                <Icon name="sparkles" size="md" :stroke-width="2" />
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block text-sm font-medium text-gray-900 dark:text-white">
-                  {{ t('admin.dashboard.batchImage') }}
-                </span>
-                <span class="block text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.batchImageDesc') }}
-                </span>
-              </span>
-              <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-primary-600" />
-            </button>
-            <button
-              type="button"
-              class="group flex items-center gap-3 border border-gray-200 bg-gray-50 p-3 text-left transition-colors hover:border-primary-300 hover:bg-primary-50 dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-800 dark:hover:bg-primary-950/20"
-              @click="router.push('/admin/settings')"
-            >
-              <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center border border-gray-200 bg-white text-primary-600 dark:border-dark-700 dark:bg-dark-900 dark:text-primary-400">
-                <Icon name="cog" size="md" :stroke-width="2" />
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block text-sm font-medium text-gray-900 dark:text-white">
-                  {{ t('admin.dashboard.systemSettings') }}
-                </span>
-                <span class="block text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('admin.dashboard.configureSystem') }}
-                </span>
-              </span>
-              <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-primary-600" />
-            </button>
-          </div>
-        </div>
-
         <!-- Charts Section -->
-        <div class="space-y-6">
+        <div class="space-y-4">
           <!-- Date Range Filter -->
-          <div class="card p-4">
+          <div class="py-1">
             <div class="flex flex-wrap items-center gap-4">
               <div class="flex items-center gap-2">
                 <span class="text-sm font-medium text-gray-700 dark:text-gray-300"
@@ -338,7 +254,7 @@
           </div>
 
           <!-- Charts Grid -->
-          <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
             <ModelDistributionChart
               :model-stats="modelStats"
               :enable-ranking-view="true"
@@ -354,6 +270,90 @@
               @ranking-click="goToUserUsage"
             />
             <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
+          </div>
+
+          <!-- Quick Actions -->
+          <div class="card p-4">
+            <div class="mb-3 flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-gray-900 dark:text-white">
+                {{ t('admin.dashboard.quickActions') }}
+              </h2>
+            </div>
+            <div class="quick-actions grid gap-3">
+              <button
+                type="button"
+                class="group flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 p-3 text-left transition-colors hover:border-primary-300 hover:bg-primary-50 dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-800 dark:hover:bg-primary-950/20"
+                @click="router.push('/admin/users')"
+              >
+                <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-primary-600 dark:border-dark-700 dark:bg-dark-900 dark:text-primary-400">
+                  <Icon name="users" size="md" :stroke-width="2" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-sm font-medium text-gray-900 dark:text-white">
+                    {{ t('admin.dashboard.manageUsers') }}
+                  </span>
+                  <span class="block text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('admin.dashboard.viewUserAccounts') }}
+                  </span>
+                </span>
+                <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-primary-600" />
+              </button>
+              <button
+                type="button"
+                class="group flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 p-3 text-left transition-colors hover:border-primary-300 hover:bg-primary-50 dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-800 dark:hover:bg-primary-950/20"
+                @click="router.push('/admin/accounts')"
+              >
+                <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-primary-600 dark:border-dark-700 dark:bg-dark-900 dark:text-primary-400">
+                  <Icon name="server" size="md" :stroke-width="2" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-sm font-medium text-gray-900 dark:text-white">
+                    {{ t('admin.dashboard.manageAccounts') }}
+                  </span>
+                  <span class="block text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('admin.dashboard.configureAiAccounts') }}
+                  </span>
+                </span>
+                <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-primary-600" />
+              </button>
+              <button
+                v-if="canUseBatchImage"
+                type="button"
+                class="group flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 p-3 text-left transition-colors hover:border-primary-300 hover:bg-primary-50 dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-800 dark:hover:bg-primary-950/20"
+                @click="router.push('/batch-image')"
+              >
+                <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-primary-600 dark:border-dark-700 dark:bg-dark-900 dark:text-primary-400">
+                  <Icon name="sparkles" size="md" :stroke-width="2" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-sm font-medium text-gray-900 dark:text-white">
+                    {{ t('admin.dashboard.batchImage') }}
+                  </span>
+                  <span class="block text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('admin.dashboard.batchImageDesc') }}
+                  </span>
+                </span>
+                <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-primary-600" />
+              </button>
+              <button
+                type="button"
+                class="group flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 p-3 text-left transition-colors hover:border-primary-300 hover:bg-primary-50 dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-800 dark:hover:bg-primary-950/20"
+                @click="router.push('/admin/settings')"
+              >
+                <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-primary-600 dark:border-dark-700 dark:bg-dark-900 dark:text-primary-400">
+                  <Icon name="cog" size="md" :stroke-width="2" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-sm font-medium text-gray-900 dark:text-white">
+                    {{ t('admin.dashboard.systemSettings') }}
+                  </span>
+                  <span class="block text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('admin.dashboard.configureSystem') }}
+                  </span>
+                </span>
+                <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-primary-600" />
+              </button>
+            </div>
           </div>
 
           <!-- User Usage Trend (Full Width) -->
@@ -795,4 +795,8 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.quick-actions {
+  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+}
+
 </style>
