@@ -383,20 +383,66 @@ var defaultOpenAICodexSnapshotPersistThrottle = newAccountWriteThrottle(openAICo
 var ErrNoAvailableCompactAccounts = errors.New("no available OpenAI accounts support /responses/compact")
 
 // OpenAIGatewayService handles OpenAI API gateway operations
+const (
+	wsProxyFailureWindow    = 2 * time.Minute
+	wsProxyFailureThreshold = 2
+)
+
+type wsProxyFailureRecord struct {
+	first time.Time
+	count int
+}
+
+// advanceWSProxyFailure 推进单个账号的失败计数：
+// 窗口外重新计数；窗口内累加，达到阈值时返回 reached=true 并清空记录。
+func advanceWSProxyFailure(rec wsProxyFailureRecord, now time.Time) (wsProxyFailureRecord, bool) {
+	if rec.count == 0 || now.Sub(rec.first) > wsProxyFailureWindow {
+		return wsProxyFailureRecord{first: now, count: 1}, false
+	}
+	rec.count++
+	if rec.count >= wsProxyFailureThreshold {
+		return wsProxyFailureRecord{}, true
+	}
+	return rec, false
+}
+
 // TempUnscheduleWSProxyFailure 在 WS 上游代理失败（握手后 broken pipe /
 // 读取超时等）时把账号短期移出调度。否则客户端会立即重连并可能落回同一账号，
-// 形成“正在重新连接 1/5”的快速循环。2 分钟后自动恢复。
+// 形成“正在重新连接 1/5”的快速循环。
+//
+// 只有同一账号在 2 分钟内重复失败达到阈值才冷却（冷却 30s，对齐上游网络冷却窗口）。上游整体抖动时，
+// 每个账号可能各失败一次；若逐次冷却会把整个池子同时移空，反而造成
+// no available accounts。
 func (s *OpenAIGatewayService) TempUnscheduleWSProxyFailure(ctx context.Context, accountID int64) {
 	if s == nil || s.accountRepo == nil || accountID <= 0 {
 		return
 	}
-	until := time.Now().Add(2 * time.Minute)
-	reason := "ws upstream proxy failure (auto temp-unschedule 2m)"
+	now := time.Now()
+	s.wsProxyFailureMu.Lock()
+	if s.wsProxyFailures == nil {
+		s.wsProxyFailures = make(map[int64]wsProxyFailureRecord)
+	}
+	rec, reached := advanceWSProxyFailure(s.wsProxyFailures[accountID], now)
+	if reached {
+		delete(s.wsProxyFailures, accountID)
+	} else {
+		s.wsProxyFailures[accountID] = rec
+	}
+	s.wsProxyFailureMu.Unlock()
+	if !reached {
+		if rec.count == 1 {
+			slog.Warn("openai_ws_proxy_failure_observed", "account_id", accountID, "window_seconds", int(wsProxyFailureWindow.Seconds()))
+		}
+		return
+	}
+
+	until := now.Add(30 * time.Second)
+	reason := "ws upstream proxy failure (auto temp-unschedule 30s)"
 	if err := s.accountRepo.SetTempUnschedulable(ctx, accountID, until, reason); err != nil {
 		slog.Warn("openai_ws_proxy_temp_unschedule_failed", "account_id", accountID, "error", err)
 		return
 	}
-	slog.Warn("openai_ws_proxy_temp_unscheduled", "account_id", accountID, "until", until.Format(time.RFC3339))
+	slog.Warn("openai_ws_proxy_temp_unscheduled", "account_id", accountID, "failures", rec.count, "until", until.Format(time.RFC3339))
 }
 
 type OpenAIGatewayService struct {
@@ -432,6 +478,8 @@ type OpenAIGatewayService struct {
 	openaiWSPassthroughDialerOnce sync.Once
 	openaiModelTransientOnce      sync.Once
 	agentIdentityTaskMu           sync.Mutex
+	wsProxyFailureMu              sync.Mutex
+	wsProxyFailures               map[int64]wsProxyFailureRecord
 	openaiWSPool                  *openAIWSConnPool
 	openaiWSStateStore            OpenAIWSStateStore
 	openaiScheduler               OpenAIAccountScheduler
