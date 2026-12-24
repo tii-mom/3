@@ -363,6 +363,11 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /** Adopt a wallet-login response through the same path as email/OAuth login. */
+  function setA9AuthResponse(response: AuthResponse): void {
+    setAuthFromResponse(response)
+  }
+
   function setPendingAuthSession(session: PendingAuthSessionSummary | null): void {
     pendingAuthSession.value = session
 
@@ -472,6 +477,7 @@ export const useAuthStore = defineStore('auth', () => {
     login2FA,
     register,
     setToken,
+    setA9AuthResponse,
     logout,
     checkAuth,
     refreshUser,

@@ -60,7 +60,7 @@ var shopProductColumnList = []string{
 	"original_price_cny_minor", "grant_usd_amount::text", "stock_quantity", "sold_count",
 	"commission_bps", "status", "sort_order", "fulfillment_mode", "delivery_form_hint",
 	"badge_text", "spec_label", "highlight", "category", "gallery_json",
-	"created_at", "updated_at",
+	"created_at", "updated_at", "price_a9_override_raw",
 }
 
 // shopProductColumnsWith 生成带表别名的列清单（公开列表要 JOIN 品类表，必须消歧义）。
@@ -95,10 +95,13 @@ type ShopService struct {
 	paymentService *PaymentService
 	encryptor      SecretEncryptor
 	guestLimiter   *guestOrderLimiter
+	a9             shopA9Runtime
 }
 
 func NewShopService(db *sql.DB) *ShopService {
-	return &ShopService{db: db, guestLimiter: newGuestOrderLimiter(db)}
+	svc := &ShopService{db: db, guestLimiter: newGuestOrderLimiter(db)}
+	svc.initA9Runtime()
+	return svc
 }
 
 func (s *ShopService) SetPaymentService(paymentService *PaymentService) {
@@ -119,6 +122,10 @@ type ShopProduct struct {
 	ProductType           string   `json:"product_type"`
 	PriceCNYMinor         int64    `json:"price_cny_minor"`
 	OriginalPriceCNYMinor int64    `json:"original_price_cny_minor"`
+	PriceA9Raw            int64    `json:"price_a9_raw"`
+	PriceA9Source         string   `json:"price_a9_source,omitempty"`
+	PriceA9Available      bool     `json:"price_a9_available"`
+	PriceA9OverrideRaw    *int64   `json:"price_a9_override_raw,omitempty"`
 	GrantUSDAmount        string   `json:"grant_usd_amount"`
 	StockQuantity         *int64   `json:"stock_quantity,omitempty"`
 	SoldCount             int64    `json:"sold_count"`
@@ -165,32 +172,34 @@ type ShopOrder struct {
 	// WalletAppliedCNYMinor = 本单用人民币返点余额抵扣的金额；
 	// PayableCNYMinor = 还需外部支付（微信/支付宝）的金额。
 	// 恒等式：PayableCNYMinor = SnapshotPriceCNYMinor - WalletAppliedCNYMinor。
-	WalletAppliedCNYMinor   int64   `json:"wallet_applied_cny_minor"`
-	PayableCNYMinor         int64   `json:"payable_cny_minor"`
-	SnapshotGrantUSD        string  `json:"snapshot_grant_usd_amount"`
-	SnapshotCommissionBPS   int     `json:"snapshot_commission_bps"`
-	FulfillmentNote         string  `json:"fulfillment_note"`
-	UserEmail               string  `json:"user_email,omitempty"`
-	OrderNo                 string  `json:"order_no,omitempty"`
-	GuestToken              string  `json:"guest_token,omitempty"`
-	GuestContact            string  `json:"guest_contact,omitempty"`
-	SnapshotFulfillmentMode string  `json:"snapshot_fulfillment_mode,omitempty"`
-	DeliveryHint            string  `json:"delivery_hint,omitempty"`
-	DeliverySubmittedAt     *string `json:"delivery_submitted_at,omitempty"`
-	RentalDuration          string  `json:"rental_duration,omitempty"`
-	CreatedAt               string  `json:"created_at"`
-	PaidAt                  *string `json:"paid_at,omitempty"`
-	FulfilledAt             *string `json:"fulfilled_at,omitempty"`
+	WalletAppliedCNYMinor   int64          `json:"wallet_applied_cny_minor"`
+	PayableCNYMinor         int64          `json:"payable_cny_minor"`
+	SnapshotGrantUSD        string         `json:"snapshot_grant_usd_amount"`
+	SnapshotCommissionBPS   int            `json:"snapshot_commission_bps"`
+	FulfillmentNote         string         `json:"fulfillment_note"`
+	UserEmail               string         `json:"user_email,omitempty"`
+	OrderNo                 string         `json:"order_no,omitempty"`
+	GuestToken              string         `json:"guest_token,omitempty"`
+	GuestContact            string         `json:"guest_contact,omitempty"`
+	SnapshotFulfillmentMode string         `json:"snapshot_fulfillment_mode,omitempty"`
+	DeliveryHint            string         `json:"delivery_hint,omitempty"`
+	DeliverySubmittedAt     *string        `json:"delivery_submitted_at,omitempty"`
+	RentalDuration          string         `json:"rental_duration,omitempty"`
+	A9Payment               *A9PaymentView `json:"a9_payment,omitempty"`
+	CreatedAt               string         `json:"created_at"`
+	PaidAt                  *string        `json:"paid_at,omitempty"`
+	FulfilledAt             *string        `json:"fulfilled_at,omitempty"`
 }
 
 type CreateShopOrderResult struct {
 	ShopOrderID int64                `json:"shop_order_id"`
 	Payment     *CreateOrderResponse `json:"payment"`
 	// OrderNo 商城订单号，下单即生成（C+日期+随机串），供用户查单与后台按单号检索。
-	OrderNo               string `json:"order_no"`
-	WalletAppliedCNYMinor int64  `json:"wallet_applied_cny_minor"`
-	PayableCNYMinor       int64  `json:"payable_cny_minor"`
-	FullyPaidByWallet     bool   `json:"fully_paid_by_wallet"`
+	OrderNo               string         `json:"order_no"`
+	WalletAppliedCNYMinor int64          `json:"wallet_applied_cny_minor"`
+	PayableCNYMinor       int64          `json:"payable_cny_minor"`
+	FullyPaidByWallet     bool           `json:"fully_paid_by_wallet"`
+	A9Payment             *A9PaymentView `json:"a9_payment,omitempty"`
 }
 
 // ShopWalletBalance 是「我的返点余额」快照，用于下单页展示可用抵扣。
@@ -207,6 +216,7 @@ type UpsertShopProductInput struct {
 	ProductType           string
 	PriceCNYMinor         int64
 	OriginalPriceCNYMinor int64
+	PriceA9OverrideRaw    *int64
 	GrantUSDAmount        string
 	StockQuantity         *int64
 	CommissionBPS         int
@@ -264,7 +274,13 @@ ORDER BY p.sort_order ASC, p.id DESC`)
 		}
 		out = append(out, item)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.decorateShopProductsA9(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (s *ShopService) ListPublicBanners(ctx context.Context) ([]ShopBanner, error) {
@@ -319,18 +335,22 @@ func (s *ShopService) CreateProduct(ctx context.Context, in UpsertShopProductInp
 	row := s.db.QueryRowContext(ctx, `
 INSERT INTO shop_products (tenant_id, name, description, image_url, product_type, price_cny_minor,
     original_price_cny_minor, grant_usd_amount, stock_quantity, commission_bps, status, sort_order,
-    fulfillment_mode, delivery_form_hint, badge_text, spec_label, highlight, category, gallery_json)
-VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+    fulfillment_mode, delivery_form_hint, badge_text, spec_label, highlight, category, gallery_json, price_a9_override_raw)
+VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 RETURNING `+shopProductColumns,
 		in.Name, in.Description, in.ImageURL, in.ProductType, in.PriceCNYMinor, in.OriginalPriceCNYMinor,
 		normalizeDecimalString(in.GrantUSDAmount), in.StockQuantity, in.CommissionBPS, in.Status, in.SortOrder,
 		in.FulfillmentMode, in.DeliveryFormHint, in.BadgeText, in.SpecLabel, in.Highlight,
-		in.Category, encodeGalleryJSON(in.Gallery))
+		in.Category, encodeGalleryJSON(in.Gallery), in.PriceA9OverrideRaw)
 	item, err := scanShopProduct(row)
 	if err != nil {
 		return nil, err
 	}
-	return &item, nil
+	items := []ShopProduct{item}
+	if err := s.decorateShopProductsA9(ctx, items); err != nil {
+		return nil, err
+	}
+	return &items[0], nil
 }
 
 func (s *ShopService) UpdateProduct(ctx context.Context, id int64, in UpsertShopProductInput) (*ShopProduct, error) {
@@ -350,13 +370,14 @@ UPDATE shop_products
 SET name = $2, description = $3, image_url = $4, product_type = $5, price_cny_minor = $6,
     original_price_cny_minor = $7, grant_usd_amount = $8, stock_quantity = $9, commission_bps = $10,
     status = $11, sort_order = $12, fulfillment_mode = $13, delivery_form_hint = $14, badge_text = $15,
-    spec_label = $16, highlight = $17, category = $18, gallery_json = $19, updated_at = NOW()
+    spec_label = $16, highlight = $17, category = $18, gallery_json = $19,
+    price_a9_override_raw = $20, updated_at = NOW()
 WHERE tenant_id = 1 AND id = $1 AND deleted_at IS NULL
 RETURNING `+shopProductColumns,
 		id, in.Name, in.Description, in.ImageURL, in.ProductType, in.PriceCNYMinor, in.OriginalPriceCNYMinor,
 		normalizeDecimalString(in.GrantUSDAmount), in.StockQuantity, in.CommissionBPS, in.Status, in.SortOrder,
 		in.FulfillmentMode, in.DeliveryFormHint, in.BadgeText, in.SpecLabel, in.Highlight,
-		in.Category, encodeGalleryJSON(in.Gallery))
+		in.Category, encodeGalleryJSON(in.Gallery), in.PriceA9OverrideRaw)
 	item, err := scanShopProduct(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, infraerrors.NotFound("SHOP_PRODUCT_NOT_FOUND", "product not found")
@@ -364,7 +385,11 @@ RETURNING `+shopProductColumns,
 	if err != nil {
 		return nil, err
 	}
-	return &item, nil
+	items := []ShopProduct{item}
+	if err := s.decorateShopProductsA9(ctx, items); err != nil {
+		return nil, err
+	}
+	return &items[0], nil
 }
 
 func (s *ShopService) DeleteProduct(ctx context.Context, id int64) error {
@@ -448,6 +473,9 @@ func (s *ShopService) DeleteBanner(ctx context.Context, id int64) error {
 }
 
 func (s *ShopService) CreateOrderAndPayment(ctx context.Context, userID int64, productID int64, paymentType, returnURL, clientIP, srcHost, srcURL, locale string, isMobile, isWeChatBrowser bool, openID string, useWallet bool) (*CreateShopOrderResult, error) {
+	if strings.EqualFold(strings.TrimSpace(paymentType), "a9") {
+		return s.createA9PaymentOrder(ctx, userID, productID, useWallet)
+	}
 	shopOrderID, orderNo, payableMinor, appliedMinor, err := s.createPendingShopOrder(ctx, userID, productID, useWallet)
 	if err != nil {
 		return nil, err
@@ -1070,7 +1098,13 @@ LIMIT $`+strconv.Itoa(len(args)-1)+` OFFSET $`+strconv.Itoa(len(args)), args...)
 		}
 		out = append(out, item)
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	if err := s.attachA9PaymentsToOrders(ctx, out); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
 }
 
 func validateShopProductInput(in UpsertShopProductInput) error {
@@ -1091,6 +1125,9 @@ func validateShopProductInput(in UpsertShopProductInput) error {
 	}
 	if in.CommissionBPS < 0 || in.CommissionBPS > 10000 {
 		return infraerrors.BadRequest("INVALID_INPUT", "commission percent is invalid")
+	}
+	if in.PriceA9OverrideRaw != nil && (*in.PriceA9OverrideRaw <= 0 || *in.PriceA9OverrideRaw > 9_000_000_000_000_000) {
+		return infraerrors.BadRequest("INVALID_INPUT", "A9 price override is out of range")
 	}
 	if in.Status != "draft" && in.Status != "published" && in.Status != "archived" {
 		return infraerrors.BadRequest("INVALID_INPUT", "invalid product status")
@@ -1168,18 +1205,23 @@ type productScanner interface {
 func scanShopProduct(rows productScanner) (ShopProduct, error) {
 	var item ShopProduct
 	var stock sql.NullInt64
+	var a9Override sql.NullInt64
 	var created, updated time.Time
 	var galleryRaw string
 	err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.ImageURL, &item.ProductType, &item.PriceCNYMinor,
 		&item.OriginalPriceCNYMinor, &item.GrantUSDAmount, &stock, &item.SoldCount, &item.CommissionBPS,
 		&item.Status, &item.SortOrder, &item.FulfillmentMode, &item.DeliveryFormHint, &item.BadgeText,
-		&item.SpecLabel, &item.Highlight, &item.Category, &galleryRaw, &created, &updated)
+		&item.SpecLabel, &item.Highlight, &item.Category, &galleryRaw, &created, &updated, &a9Override)
 	if stock.Valid {
 		item.StockQuantity = &stock.Int64
 	}
 	item.Gallery = decodeGalleryJSON(galleryRaw)
 	if item.Category == "" {
 		item.Category = ShopCategoryOther
+	}
+	if a9Override.Valid {
+		v := a9Override.Int64
+		item.PriceA9OverrideRaw = &v
 	}
 	item.CreatedAt = created.Format(time.RFC3339)
 	item.UpdatedAt = updated.Format(time.RFC3339)

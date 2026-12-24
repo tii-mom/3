@@ -191,6 +191,28 @@
             :show-divider="false"
           />
         </div>
+
+        <div v-if="!backendModeEnabled" class="space-y-3 pt-1" data-testid="a9-wallet-login-section">
+          <div class="flex items-center gap-3">
+            <div class="h-px flex-1 bg-gray-200 dark:bg-dark-700"></div>
+            <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('auth.a9WalletDivider') }}</span>
+            <div class="h-px flex-1 bg-gray-200 dark:bg-dark-700"></div>
+          </div>
+          <div v-if="walletError" class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300" role="alert">
+            {{ walletError }}
+          </div>
+          <button
+            type="button"
+            data-testid="a9-wallet-login-button"
+            :disabled="authActionDisabled || walletLoading"
+            class="btn-secondary min-h-11 w-full justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            @click="handleA9WalletLogin"
+          >
+            <span v-if="walletLoading" class="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true"></span>
+            {{ walletLoading ? t('auth.a9WalletWaiting') : t('auth.a9WalletLogin') }}
+          </button>
+          <p class="text-center text-xs text-gray-500 dark:text-dark-400">{{ t('auth.a9WalletNote') }}</p>
+        </div>
       </form>
     </div>
 
@@ -233,6 +255,7 @@ import LoginAgreementPrompt from '@/components/auth/LoginAgreementPrompt.vue'
 import TotpLoginModal from '@/components/auth/TotpLoginModal.vue'
 import Icon from '@/components/icons/Icon.vue'
 import TurnstileWidget from '@/components/TurnstileWidget.vue'
+import { useA9WalletAuth } from '@/composables/useA9WalletAuth'
 import { useAuthStore, useAppStore } from '@/stores'
 import { getPublicSettings, isTotp2FARequired, isWeChatWebOAuthEnabled } from '@/api/auth'
 import type { LoginAgreementDocument, TotpLoginResponse } from '@/types'
@@ -274,6 +297,8 @@ const loginAgreementRevision = ref<string>('')
 const loginAgreementDocuments = ref<LoginAgreementDocument[]>([])
 const agreementAccepted = ref<boolean>(false)
 const showAgreementModal = ref<boolean>(false)
+const walletError = ref<string>('')
+const { busy: walletLoading, loginWithWallet } = useA9WalletAuth()
 
 // Turnstile
 const turnstileRef = ref<InstanceType<typeof TurnstileWidget> | null>(null)
@@ -535,6 +560,29 @@ async function handleLogin(): Promise<void> {
     appStore.showError(errorMessage.value)
   } finally {
     isLoading.value = false
+  }
+}
+
+async function handleA9WalletLogin(): Promise<void> {
+  walletError.value = ''
+  errorMessage.value = ''
+  if (loginAgreementEnabled.value && !agreementAccepted.value) {
+    if (loginAgreementMode.value === 'checkbox') {
+      walletError.value = t('legal.loginAgreementPrompt.loginRejectedWarning')
+      return
+    }
+    showAgreementModal.value = true
+    return
+  }
+  try {
+    await loginWithWallet()
+    clearAllAffiliateReferralCodes()
+    appStore.showSuccess(t('auth.a9WalletLoginSuccess'))
+    const redirectTo = (router.currentRoute.value.query.redirect as string) || '/dashboard'
+    await router.push(redirectTo)
+  } catch (error: any) {
+    walletError.value = error?.message || t('auth.loginFailed')
+    appStore.showError(walletError.value)
   }
 }
 

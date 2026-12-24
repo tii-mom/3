@@ -49,8 +49,8 @@
         <select v-if="paymentMethods.length > 0" v-model="paymentType" class="input-field min-w-40">
           <option v-for="method in paymentMethods" :key="method" :value="method">{{ paymentLabel(method) }}</option>
         </select>
-        <div v-else class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
-          支付暂未开启，请联系管理员
+        <div v-else class="rounded-2xl border border-primary-200 bg-primary-50 px-4 py-2 text-sm font-semibold text-primary-700 dark:border-primary-500/20 dark:bg-primary-500/10 dark:text-primary-300">
+          {{ hasA9Products ? '结算时可选择 A9 代币支付' : '支付暂未开启，请联系管理员' }}
         </div>
       </section>
 
@@ -107,6 +107,7 @@
           <PlanCard
             :product="product"
             :show-commission="!!inviteDetail?.aff_code"
+            :show-a9-price="true"
             @select="onPlanSelect"
           />
           <button
@@ -152,7 +153,18 @@
                   <div v-if="order.wallet_applied_cny_minor > 0" class="text-xs text-primary-600 dark:text-primary-300">
                     返点抵扣 ¥{{ formatMoney(order.wallet_applied_cny_minor) }}<template v-if="order.payable_cny_minor > 0"> · 实付 ¥{{ formatMoney(order.payable_cny_minor) }}</template>
                   </div>
+                  <div v-if="order.a9_payment" class="mt-0.5 text-xs font-semibold text-primary-600 dark:text-primary-300">
+                    A9 {{ formatA9Raw(order.a9_payment.amount_a9_raw) }} · {{ a9StatusLabel(order.a9_payment.status) }}
+                  </div>
                 </div>
+                <button
+                  v-if="order.a9_payment && order.status === 'pending'"
+                  type="button"
+                  class="rounded-xl bg-primary-500 px-3 py-2 text-xs font-semibold text-white transition hover:bg-primary-600"
+                  @click="continueA9Payment(order)"
+                >
+                  继续支付 A9
+                </button>
                 <button
                   v-if="needsDelivery(order) && order.status !== 'pending'"
                   type="button"
@@ -227,11 +239,14 @@
             <div class="min-w-0 flex-1">
               <div class="truncate font-semibold text-gray-950 dark:text-white">{{ checkoutProduct.name }}</div>
               <div class="mt-0.5 text-sm font-bold text-gray-950 dark:text-white">¥{{ formatMoney(checkoutPriceMinor) }}</div>
+              <div v-if="checkoutA9PriceRaw > 0" class="mt-0.5 text-xs font-semibold text-primary-600 dark:text-primary-300" data-testid="checkout-a9-price">
+                A9 定价：{{ formatA9Raw(checkoutA9PriceRaw) }} A9
+              </div>
             </div>
           </div>
 
           <button
-            v-if="walletEligible"
+            v-if="walletEligible && !checkoutIsA9"
             type="button"
             class="flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition"
             :class="checkoutDialog.useWallet
@@ -256,6 +271,18 @@
           </button>
 
           <div class="space-y-2 rounded-2xl border border-gray-100 bg-white p-4 text-sm dark:border-dark-700 dark:bg-dark-900">
+            <template v-if="checkoutIsA9">
+              <div class="flex items-center justify-between text-gray-500 dark:text-gray-400">
+                <span>商品金额</span><span>{{ formatA9Raw(checkoutA9PriceRaw) }} A9</span>
+              </div>
+              <div class="flex items-center justify-between text-gray-500 dark:text-gray-400">
+                <span>折合人民币参考价</span><span>¥{{ formatMoney(checkoutPriceMinor) }}</span>
+              </div>
+              <div class="flex items-center justify-between border-t border-dashed border-gray-200 pt-2 text-base font-bold text-gray-950 dark:border-dark-700 dark:text-white">
+                <span>需支付</span><span>{{ formatA9Raw(checkoutA9PriceRaw) }} A9</span>
+              </div>
+            </template>
+            <template v-else>
             <div class="flex items-center justify-between text-gray-500 dark:text-gray-400">
               <span>商品金额</span><span>¥{{ formatMoney(checkoutPriceMinor) }}</span>
             </div>
@@ -265,6 +292,7 @@
             <div class="flex items-center justify-between border-t border-dashed border-gray-200 pt-2 text-base font-bold text-gray-950 dark:border-dark-700 dark:text-white">
               <span>需支付</span><span>¥{{ formatMoney(checkoutPayableMinor) }}</span>
             </div>
+            </template>
           </div>
 
           <label v-if="!checkoutFullyPaid" class="block">
@@ -277,14 +305,37 @@
             返点余额足够全额抵扣，下单后无需再付款。
           </div>
 
+          <div v-if="checkoutIsA9" class="rounded-2xl border border-gray-200 bg-gray-50 p-4 text-sm dark:border-dark-700 dark:bg-dark-800/60" data-testid="a9-checkout-wallet">
+            <template v-if="a9Wallet">
+              <div class="font-semibold text-gray-900 dark:text-white">A9 付款钱包已绑定</div>
+              <div class="mt-1 break-all font-mono text-xs text-gray-500 dark:text-gray-400">{{ a9Wallet.wallet_address }}</div>
+              <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">下单后请使用这个钱包支付，其他钱包转入无法自动入账。A9 支付不使用人民币返点抵扣，也不产生 CNY 返点。</p>
+            </template>
+            <template v-else>
+              <div class="font-semibold text-gray-900 dark:text-white">先绑定 TON 钱包</div>
+              <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">A9 付款会绑定到你的 3API 账号。连接只验证钱包归属，不会转账。</p>
+              <button type="button" class="btn-secondary mt-3 w-full justify-center rounded-xl px-4 py-2.5" :disabled="a9Binding" data-testid="bind-a9-wallet-button" @click="bindA9Wallet">
+                {{ a9Binding ? '等待钱包确认...' : '连接并绑定 TON 钱包' }}
+              </button>
+            </template>
+          </div>
+
           <div class="flex justify-end gap-3">
             <button type="button" class="btn-secondary rounded-xl px-4 py-2" @click="closeCheckout">取消</button>
-            <button type="button" class="btn-primary rounded-xl px-4 py-2" :disabled="creatingProductID !== null" @click="confirmCheckout">
-              {{ creatingProductID !== null ? '处理中...' : (checkoutFullyPaid ? '确认抵扣下单' : '去支付 ¥' + formatMoney(checkoutPayableMinor)) }}
+            <button type="button" class="btn-primary rounded-xl px-4 py-2" :disabled="creatingProductID !== null || (checkoutIsA9 && !a9Wallet)" data-testid="confirm-shop-checkout" @click="confirmCheckout">
+              {{ creatingProductID !== null ? '处理中...' : (checkoutIsA9 ? '去支付 ' + formatA9Raw(checkoutA9PriceRaw) + ' A9' : (checkoutFullyPaid ? '确认抵扣下单' : '去支付 ¥' + formatMoney(checkoutPayableMinor))) }}
             </button>
           </div>
         </div>
       </BaseDialog>
+
+      <A9PaymentDialog
+        :show="a9Dialog.open"
+        :invoice="a9Dialog.invoice"
+        @close="a9Dialog.open = false"
+        @paid="onA9Paid"
+        @refresh="loadOrders"
+      />
 
       <BaseDialog :show="payDialog.open" title="请完成支付" width="narrow" @close="closePayDialog">
         <PaymentStatusPanel
@@ -318,6 +369,9 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import DeliveryForm from '@/components/shop/DeliveryForm.vue'
+import A9PaymentDialog from '@/components/shop/A9PaymentDialog.vue'
+import { a9API, formatA9Raw, type A9PaymentView, type A9WalletBinding } from '@/api/a9'
+import { useA9WalletAuth } from '@/composables/useA9WalletAuth'
 import { getPaymentPopupFeatures } from '@/components/payment/providerConfig'
 import { decidePaymentLaunch, getVisibleMethods, normalizeVisibleMethod } from '@/components/payment/paymentFlow'
 import { useClipboard } from '@/composables/useClipboard'
@@ -348,6 +402,9 @@ const payDialog = reactive({
   paymentType: '',
   payUrl: '',
 })
+const a9Wallet = ref<A9WalletBinding | null>(null)
+const a9Dialog = reactive<{ open: boolean; invoice: A9PaymentView | null }>({ open: false, invoice: null })
+const { busy: a9Binding, bindWallet } = useA9WalletAuth()
 
 // 「我的返点余额」= 推广返点结算进的人民币钱包，可在商城下单时抵扣。
 // 与 API 美金额度（平台额度）是两个完全独立的账户，此处只用前者。
@@ -441,6 +498,7 @@ async function claimOrder() {
 
 const activeBanner = computed(() => banners.value[activeBannerIndex.value] || banners.value[0])
 const paymentMethods = computed(() => Object.keys(paymentMethodLimits.value))
+const hasA9Products = computed(() => products.value.some(product => product.price_a9_available))
 const afterSalesContact = computed(() => appStore.contactInfo?.trim() || '')
 
 function formatMoney(minor: number): string {
@@ -455,8 +513,13 @@ function shopImage(url?: string | null): string {
 function paymentLabel(method: string): string {
   const label = paymentMethodLimits.value[method]?.display_name
   if (label) return label
-  const labels: Record<string, string> = { alipay: '支付宝', wxpay: '微信支付', stripe: '银行卡', airwallex: '空中云汇', easypay: '聚合支付' }
+  const labels: Record<string, string> = { alipay: '支付宝', wxpay: '微信支付', stripe: '银行卡', airwallex: '空中云汇', easypay: '聚合支付', a9: 'A9 代币（TON）' }
   return labels[method] || method
+}
+
+function a9StatusLabel(status?: string): string {
+  const labels: Record<string, string> = { pending: '等待 A9 支付', paid: 'A9 已支付', expired: 'A9 支付已过期', review: 'A9 支付待人工核对', cancelled: 'A9 支付已取消' }
+  return labels[status || ''] || status || ''
 }
 
 function isMobileDevice(): boolean {
@@ -506,7 +569,7 @@ function availablePaymentType(product: ShopProduct): string {
   if (paymentType.value && amountFitsMethod(product, paymentType.value)) {
     return paymentType.value
   }
-  return paymentMethods.value.find(method => amountFitsMethod(product, method)) || ''
+  return paymentMethods.value.find(method => amountFitsMethod(product, method)) || (product.price_a9_available ? 'a9' : '')
 }
 
 // ---- 下单确认（组合支付：先扣返点余额，差额走微信/支付宝）----
@@ -517,31 +580,42 @@ const walletAvailableMinor = computed(() => walletBalance.value?.available_cny_m
 /** 有余额且推广计划开启时才展示抵扣入口，避免给用户「有返点却用不了」的错觉 */
 const walletEligible = computed(() => !!walletBalance.value?.enabled && walletAvailableMinor.value > 0)
 const walletAppliedMinor = computed(() => {
-  if (!checkoutDialog.useWallet || !walletEligible.value) return 0
+  if (checkoutDialog.method === 'a9' || !checkoutDialog.useWallet || !walletEligible.value) return 0
   return Math.min(walletAvailableMinor.value, checkoutPriceMinor.value)
 })
 const checkoutPayableMinor = computed(() => Math.max(checkoutPriceMinor.value - walletAppliedMinor.value, 0))
 const checkoutFullyPaid = computed(() => checkoutPayableMinor.value <= 0)
+const checkoutA9PriceRaw = computed(() => checkoutDialog.product?.price_a9_raw || 0)
+const checkoutIsA9 = computed(() => checkoutEffectiveMethod.value === 'a9')
+function checkoutMethodAvailable(method: string): boolean {
+  if (method === 'a9') return !!checkoutDialog.product?.price_a9_available && checkoutA9PriceRaw.value > 0
+  return amountFitsMethodAmount(method, checkoutPayableMinor.value)
+}
 /** 只保留对当前应付金额可用的渠道；全额抵扣时无需支付渠道 */
 const checkoutMethods = computed(() => {
   if (checkoutFullyPaid.value) return []
-  return paymentMethods.value.filter(method => amountFitsMethodAmount(method, checkoutPayableMinor.value))
+  const methods = paymentMethods.value.filter(method => amountFitsMethodAmount(method, checkoutPayableMinor.value))
+  if (checkoutDialog.product?.price_a9_available && checkoutA9PriceRaw.value > 0) methods.push('a9')
+  return methods
 })
 const checkoutEffectiveMethod = computed(() => {
   if (checkoutFullyPaid.value) return ''
-  if (checkoutDialog.method && amountFitsMethodAmount(checkoutDialog.method, checkoutPayableMinor.value)) {
+  if (checkoutDialog.method && checkoutMethodAvailable(checkoutDialog.method)) {
     return checkoutDialog.method
   }
-  return checkoutMethods.value[0] || ''
+  return checkoutMethods.value.find(method => checkoutMethodAvailable(method)) || ''
 })
 
 // 抵扣额度变化会让原选中的渠道不再适用（金额落到限额之外），这里自动纠正，
 // 保证「确认下单」时选的渠道一定可用。
 watch(checkoutPayableMinor, () => {
   if (checkoutFullyPaid.value) return
-  if (!checkoutDialog.method || !amountFitsMethodAmount(checkoutDialog.method, checkoutPayableMinor.value)) {
-    checkoutDialog.method = checkoutMethods.value[0] || ''
+  if (!checkoutDialog.method || !checkoutMethodAvailable(checkoutDialog.method)) {
+    checkoutDialog.method = checkoutMethods.value.find(method => checkoutMethodAvailable(method)) || ''
   }
+})
+watch(() => checkoutDialog.method, (method) => {
+  if (method === 'a9') checkoutDialog.useWallet = false
 })
 
 async function copyProductPromotionLink(product: ShopProduct) {
@@ -599,6 +673,36 @@ async function loadWalletBalance() {
   }
 }
 
+async function loadA9Wallet() {
+  try {
+    const res = (await a9API.wallet()).data
+    a9Wallet.value = res.bound ? (res.wallet || null) : null
+  } catch {
+    a9Wallet.value = null
+  }
+}
+
+async function bindA9Wallet() {
+  if (a9Binding.value) return
+  try {
+    a9Wallet.value = await bindWallet()
+    appStore.showToast('success', 'TON 钱包已绑定到当前账号', 3000)
+  } catch (error: any) {
+    appStore.showToast('error', error?.message || '绑定 TON 钱包失败，请重试', 3500)
+  }
+}
+
+function onA9Paid(invoice: A9PaymentView) {
+  appStore.showToast('success', `A9 支付已确认：${formatA9Raw(invoice.amount_a9_raw)} A9`, 3500)
+  void loadOrders()
+}
+
+function continueA9Payment(order: ShopOrder) {
+  if (!order.a9_payment) return
+  a9Dialog.invoice = order.a9_payment
+  a9Dialog.open = true
+}
+
 async function loadData() {
   loading.value = true
   try {
@@ -615,7 +719,7 @@ async function loadData() {
     if (catalogTab.value !== 'all' && !catalogTabs.value.some(item => item.value === catalogTab.value)) {
       catalogTab.value = 'all'
     }
-    await Promise.all([loadCheckoutMethods(), loadOrders(), loadWalletBalance()])
+    await Promise.all([loadCheckoutMethods(), loadOrders(), loadWalletBalance(), loadA9Wallet()])
   } catch (error: any) {
     appStore.showToast('error', error?.message || '商城加载失败', 3000)
   } finally {
@@ -637,7 +741,7 @@ function openCheckout(product: ShopProduct) {
   checkoutDialog.product = product
   // 有余额时默认勾选抵扣（防呆：多数用户就是想把返点花掉）
   checkoutDialog.useWallet = walletEligible.value
-  checkoutDialog.method = availablePaymentType(product) || paymentMethods.value[0] || ''
+  checkoutDialog.method = availablePaymentType(product) || paymentMethods.value[0] || (product.price_a9_available ? 'a9' : '')
   checkoutDialog.open = true
 }
 
@@ -652,16 +756,22 @@ async function confirmCheckout() {
   const product = checkoutDialog.product
   if (!product || creatingProductID.value !== null) return
   const method = checkoutEffectiveMethod.value
-  if (!checkoutFullyPaid.value && !method) {
+  if (method === 'a9') {
+    if (!a9Wallet.value) {
+      appStore.showToast('warning', '请先连接并绑定 TON 钱包', 3000)
+      return
+    }
+  } else if (!checkoutFullyPaid.value && !method) {
     appStore.showToast('warning', '当前应付金额暂无可用支付方式，请调整支付渠道或联系管理员', 3000)
     return
   }
   // 选了某个支付渠道但该渠道不适用于应付金额时显式提示，避免用户困惑
-  if (!checkoutFullyPaid.value && paymentType.value && method !== paymentType.value) {
+  if (method !== 'a9' && !checkoutFullyPaid.value && paymentType.value && method !== paymentType.value) {
     appStore.showToast('warning', '所选支付方式不适用于该金额，已自动切换为可用方式', 3000)
   }
   creatingProductID.value = product.id
   const visibleMethod = method ? (normalizeVisibleMethod(method) || method) : ''
+  const isA9 = method === 'a9'
   const forceQRCode = !!(alipayForceQRCode.value && visibleMethod === 'alipay')
   const orderType: OrderType = 'shop'
   try {
@@ -670,8 +780,19 @@ async function confirmCheckout() {
       payment_type: visibleMethod,
       return_url: `${window.location.origin}/payment/result`,
       is_mobile: forceQRCode ? false : isMobileDevice(),
-      use_wallet: checkoutDialog.useWallet,
+      use_wallet: isA9 ? false : checkoutDialog.useWallet,
     })
+    if (isA9) {
+      if (!res.data?.a9_payment) {
+        appStore.showToast('error', '下单未返回 A9 支付信息，请稍后重试', 3000)
+        return
+      }
+      closeCheckout()
+      a9Dialog.invoice = res.data.a9_payment
+      a9Dialog.open = true
+      await loadOrders()
+      return
+    }
     // 全额抵扣：没有外部支付环节，订单已进入交付，直接关抽屉刷新订单。
     if (res.data?.fully_paid_by_wallet) {
       closeCheckout()
