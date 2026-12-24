@@ -2629,23 +2629,35 @@ func (h *AccountHandler) SyncUpstreamModels(c *gin.Context) {
 // POST /api/v1/admin/accounts/models/sync-upstream-preview
 func (h *AccountHandler) SyncUpstreamModelsPreview(c *gin.Context) {
 	var req struct {
-		Platform string `json:"platform" binding:"required"`
-		Type     string `json:"type" binding:"required"`
-		BaseURL  string `json:"base_url"`
-		APIKey   string `json:"api_key" binding:"required"`
+		Platform        string         `json:"platform" binding:"required"`
+		Type            string         `json:"type" binding:"required"`
+		BaseURL         string         `json:"base_url"`
+		APIKey          string         `json:"api_key" binding:"required"`
+		HeaderOverrides map[string]any `json:"header_overrides"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
 		return
 	}
 
+	credentials := map[string]any{
+		"api_key":  req.APIKey,
+		"base_url": req.BaseURL,
+	}
+	// 上游模型探查与真实转发使用同一套请求头覆写（如 OpenCode Go 的 UA 伪装）。
+	if len(req.HeaderOverrides) > 0 {
+		credentials["header_override_enabled"] = true
+		credentials["header_overrides"] = req.HeaderOverrides
+		if err := service.NormalizeHeaderOverrideCredentials(credentials); err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+	}
+
 	tempAccount := &service.Account{
-		Platform: req.Platform,
-		Type:     req.Type,
-		Credentials: map[string]any{
-			"api_key":  req.APIKey,
-			"base_url": req.BaseURL,
-		},
+		Platform:    req.Platform,
+		Type:        req.Type,
+		Credentials: credentials,
 	}
 
 	if h.accountTestService == nil {

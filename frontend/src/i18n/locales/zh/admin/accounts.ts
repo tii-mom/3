@@ -700,6 +700,11 @@ export default {
       errorCodeExists: '该错误码已被选中',
       interceptWarmupRequests: '拦截预热请求',
       interceptWarmupRequestsDesc: '启用后，标题生成等预热请求将返回 mock 响应，不消耗上游 token',
+      opencodeGo: {
+        quickPresetHint: 'OpenCode Go 套餐：一键配置官方端点与准入请求头，粘贴 API Key 后即可同步模型入池',
+        quickPresetButton: '一键配置 OpenCode Go',
+        quickPresetApplied: '已自动填入 OpenCode Go 端点与请求头，粘贴 API Key 后点「同步上游模型」即可拉取模型'
+      },
       headerOverride: {
         title: '请求头覆写',
         hint: '转发时用配置值覆盖同名请求头（不区分大小写）',

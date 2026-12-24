@@ -163,6 +163,21 @@
         </div>
       </div>
 
+      <!-- OpenCode Go 快捷预设：自动填好 URL 与请求头，只需粘贴 API Key -->
+      <div class="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-800/60 dark:bg-amber-900/20">
+        <div class="min-w-0 text-xs text-amber-800 dark:text-amber-200">
+          {{ t('admin.accounts.opencodeGo.quickPresetHint') }}
+        </div>
+        <button
+          type="button"
+          data-testid="opencode-go-quick-preset"
+          @click="applyOpenCodeGoPreset"
+          class="shrink-0 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
+        >
+          {{ t('admin.accounts.opencodeGo.quickPresetButton') }}
+        </button>
+      </div>
+
       <!-- Account Type Selection (Anthropic) -->
       <div v-if="form.platform === 'anthropic'">
         <label class="input-label">{{ t('admin.accounts.accountType') }}</label>
@@ -3497,7 +3512,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import {
@@ -3691,12 +3706,28 @@ const upstreamBillingAutoProbeEnabled = ref(true)
 
 const syncPreviewCredentials = computed(() => {
   if (!apiKeyValue.value) return undefined
-  return {
+  const credentials: {
+    platform: string
+    type: string
+    base_url?: string
+    api_key: string
+    header_overrides?: Record<string, string>
+  } = {
     platform: form.platform,
     type: form.type,
     base_url: apiKeyBaseUrl.value || undefined,
     api_key: apiKeyValue.value
   }
+  if (headerOverrideEnabled.value) {
+    const overrides: Record<string, string> = {}
+    for (const row of headerOverrideRows.value) {
+      const name = row.name.trim().toLowerCase()
+      const value = row.value.trim()
+      if (name && value) overrides[name] = value
+    }
+    if (Object.keys(overrides).length > 0) credentials.header_overrides = overrides
+  }
+  return credentials
 })
 
 const editQuotaLimit = ref<number | null>(null)
@@ -3740,6 +3771,20 @@ const selectedErrorCodes = ref<number[]>([])
 const customErrorCodeInput = ref<number | null>(null)
 const headerOverrideEnabled = ref(false)
 const headerOverrideRows = ref<HeaderOverrideRow[]>([])
+
+// OpenCode Go 一键预设：走 OpenAI API Key 账号，自动填好官方端点与 Cloudflare 准入请求头
+const applyOpenCodeGoPreset = async () => {
+  form.platform = 'openai'
+  accountCategory.value = 'apikey'
+  await nextTick()
+  apiKeyBaseUrl.value = 'https://opencode.ai/zen/go/v1'
+  headerOverrideEnabled.value = true
+  headerOverrideRows.value = [
+    { name: 'user-agent', value: 'opencode/1.19.6' },
+    { name: 'x-opencode-session', value: `3api-opencode-go-${Date.now().toString(36)}` }
+  ]
+  appStore.showInfo(t('admin.accounts.opencodeGo.quickPresetApplied'))
+}
 
 // Grok OAuth：自定义上游地址（base_url 仅改写转发端点，OAuth 授权/刷新不受影响）
 const grokOAuthCustomBaseUrlEnabled = ref(false)

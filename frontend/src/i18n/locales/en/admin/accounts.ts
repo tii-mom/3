@@ -607,6 +607,11 @@ export default {
       interceptWarmupRequests: 'Intercept Warmup Requests',
       interceptWarmupRequestsDesc:
         'When enabled, warmup requests like title generation will return mock responses without consuming upstream tokens',
+      opencodeGo: {
+        quickPresetHint: 'OpenCode Go subscription: auto-fills the official endpoint and required headers. Paste your API Key to sync upstream models into the pool.',
+        quickPresetButton: 'Configure OpenCode Go',
+        quickPresetApplied: 'OpenCode Go endpoint and headers applied. Paste your API Key and click "Sync Upstream Models" to fetch models.'
+      },
       headerOverride: {
         title: 'Header Override',
         hint: 'Override same-named request headers on forwarding (case-insensitive)',

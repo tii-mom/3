@@ -541,6 +541,7 @@ export interface SyncUpstreamPreviewParams {
   type: string
   base_url?: string
   api_key: string
+  header_overrides?: Record<string, string>
 }
 
 /**
