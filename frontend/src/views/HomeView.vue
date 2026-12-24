@@ -2,7 +2,6 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import FAQ_ITEMS from '@/content/home-faq.json'
 import {
-  formatCNY,
   publicShopAPI,
   type PublicBanner,
   type PublicCategory,
@@ -17,6 +16,7 @@ import { useClipboard } from '@/composables/useClipboard'
 import PlanCard from '@/components/home/PlanCard.vue'
 import OrderSheet from '@/components/home/OrderSheet.vue'
 import SessionGuide from '@/components/home/SessionGuide.vue'
+import ApiLanding from '@/components/home/api/ApiLanding.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 
@@ -165,22 +165,6 @@ function restoreCategoryFromHash() {
   return true
 }
 
-/** 按展示顺序（推荐位 → sort_order → id）排好的商品，首屏所有选品都从这里取 */
-const HERO_FEATURES = [
-  {
-    label: '不需要账号密码',
-    path: 'M12 3l7 3v6c0 4.2-2.9 7.4-7 9-4.1-1.6-7-4.8-7-9V6z'
-  },
-  {
-    label: '1-3 分钟到账',
-    path: 'M12 7v5l3.2 1.9M12 3a9 9 0 100 18 9 9 0 000-18z'
-  },
-  {
-    label: '30 天质保',
-    path: 'M4.5 12.5l4.5 4.5L19.5 6.5'
-  }
-]
-
 /** 跑马灯：深色段与浅色段之间的过渡带，一列服务承诺横向滚动 */
 const MARQUEE: string[] = [
   'ChatGPT Plus / Pro 官方渠道代充',
@@ -311,18 +295,6 @@ function toggleGroup(value: string) {
   expandedGroups.value = { ...expandedGroups.value, [value]: !expandedGroups.value[value] }
 }
 
-/** 票券用真实商品：最便宜一档 + 主推（无主推取最高档） */
-const heroCheap = computed(() => {
-  const all = products.value.slice()
-  const topup = all.filter((item) => normalizeShopCategory(item.category) === 'gpt_topup')
-  const list = (topup.length ? topup : all).sort((x, y) => x.price_cny_minor - y.price_cny_minor)
-  return list[0] || null
-})
-const heroTop = computed(() => {
-  const list = products.value.slice().sort(compareProducts)
-  return list.find((item) => item.highlight) || list[list.length - 1] || null
-})
-
 /** 卡片列数：按商品数选，避免最后一行只剩一张卡落单 */
 function colCount(total: number) {
   if (total <= 4) return Math.max(total, 1)
@@ -342,11 +314,11 @@ function colCount(total: number) {
           <span class="sh-brand__tag">独立第三方服务</span>
         </a>
         <nav class="sh-nav__links">
-          <a href="#plans">套餐价格</a>
-          <a href="#flow">充值流程</a>
-          <a href="#compare">方案对比</a>
-          <a href="#faq">常见问题</a>
-          <RouterLink to="/order">查订单</RouterLink>
+          <a href="#api">API 接入</a>
+          <a href="#quickstart">快速上手</a>
+          <a href="#clients">客户端</a>
+          <a href="#shop">套餐商城</a>
+          <RouterLink to="/docs">接入文档</RouterLink>
         </nav>
         <div class="sh-nav__actions">
           <button
@@ -358,68 +330,42 @@ function colCount(total: number) {
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
           </button>
-          <a class="sh-nav__support" href="#contact">咨询客服</a>
-          <RouterLink class="sh-nav__login" to="/login">登录</RouterLink>
-          <a class="sh-btn sh-btn--primary sh-btn--sm" href="#plans">
-            立即充值
-            <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14"/></svg>
-          </a>
+          <RouterLink class="sh-nav__support" to="/order">查订单</RouterLink>
+          <RouterLink class="sh-nav__login" :to="isLoggedIn ? '/dashboard' : '/login'">{{ isLoggedIn ? '控制台' : '登录' }}</RouterLink>
+          <RouterLink class="sh-btn sh-btn--primary sh-btn--sm" :to="isLoggedIn ? '/dashboard' : { path: '/login', query: { redirect: '/dashboard' } }">
+            进入控制台
+            <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg>
+          </RouterLink>
         </div>
       </div>
       <nav v-if="navOpen" class="sh-nav__drawer">
-        <a href="#plans" @click="navOpen = false">套餐价格</a>
-        <a href="#flow" @click="navOpen = false">充值流程</a>
-        <a href="#compare" @click="navOpen = false">方案对比</a>
-        <a href="#faq" @click="navOpen = false">常见问题</a>
+        <a href="#api" @click="navOpen = false">API 接入</a>
+        <a href="#quickstart" @click="navOpen = false">快速上手</a>
+        <a href="#clients" @click="navOpen = false">客户端</a>
+        <a href="#shop" @click="navOpen = false">套餐商城</a>
+        <RouterLink to="/docs" @click="navOpen = false">接入文档</RouterLink>
         <RouterLink to="/order" @click="navOpen = false">查订单</RouterLink>
-        <a href="#contact" @click="navOpen = false">咨询客服</a>
+        <RouterLink :to="isLoggedIn ? '/dashboard' : '/login'" @click="navOpen = false">{{ isLoggedIn ? '控制台' : '登录' }}</RouterLink>
       </nav>
     </header>
 
     <main>
-      <!-- 首屏 -->
-      <section class="sh-hero">
-        <div class="sh-hero__in">
-          <div class="sh-hero__copy">
-            <div class="sh-eyebrow">
-              <img src="/logos/openai-knot@128.png" alt="" width="22" height="22" />
-              <img src="/logos/claude.svg" alt="" width="22" height="22" />
-              <span>GPT / Claude 会员服务</span>
-            </div>
-            <h1>ChatGPT 会员<br />自助代充<span aria-hidden="true" /></h1>
-            <p class="sh-hero__desc">
-              已有账号可直接续费或升级，也可选择成品号与租号。<br />
-              支持支付宝付款，凭订单号随时查看进度。
-            </p>
-            <div class="sh-hero__actions">
-              <a class="sh-btn sh-btn--primary" href="#plans" @click.prevent="goToCategory('gpt_topup')">
-                选择套餐
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 5l7 7-7 7" /></svg>
-              </a>
-              <RouterLink class="sh-btn sh-btn--secondary" to="/order">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.6-3.6" /></svg>
-                查询订单
-              </RouterLink>
-            </div>
-            <ul class="sh-hero__facts">
-              <li v-for="feature in HERO_FEATURES" :key="feature.label" class="sh-hero__fact">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="feature.path" /></svg>
-                {{ feature.label }}
-              </li>
-            </ul>
-          </div>
+      <!-- 方案 A：API 接入作为首要卖点，下方保留会员充值与成品号商城 -->
+      <ApiLanding />
 
-          <figure class="sh-studio">
-            <img class="sh-studio__art" src="/membership.webp" width="1600" height="1160" alt="" fetchpriority="high" />
-            <figcaption class="sh-tickets">
-              <span v-if="heroCheap" class="sh-ticket">
-                {{ heroCheap.name }} <b>¥{{ formatCNY(heroCheap.price_cny_minor) }}</b>
-              </span>
-              <span v-if="heroTop && heroTop.id !== heroCheap?.id" class="sh-ticket">
-                {{ heroTop.name }} <b>¥{{ formatCNY(heroTop.price_cny_minor) }}</b>
-              </span>
-            </figcaption>
-          </figure>
+      <section id="shop" class="sh-shop-bridge" aria-labelledby="shop-bridge-title">
+        <div class="sh-wrap sh-shop-bridge__in">
+          <div class="sh-shop-bridge__copy">
+            <span class="sh-section-tag">3API SHOP</span>
+            <h2 id="shop-bridge-title" class="sh-h2">会员充值与成品号</h2>
+            <p>
+              需要 ChatGPT / Claude 会员权益或成品号，而不是 API 调用？下方商城与 API 服务独立计费、独立交付，按需选择即可。
+            </p>
+          </div>
+          <a class="sh-btn sh-btn--primary" href="#plans">
+            查看商城套餐
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7" /></svg>
+          </a>
         </div>
       </section>
 
@@ -765,7 +711,7 @@ function colCount(total: number) {
               <img src="/logo.svg" width="36" height="36" alt="" />
               <span class="sh-brand__name">3API</span>
             </a>
-            <p>ChatGPT / Claude 会员代充与成品号服务</p>
+            <p>AI API 接入 · 会员充值与成品号服务</p>
           </div>
           <div class="sh-footer__cols">
             <div>
@@ -782,6 +728,7 @@ function colCount(total: number) {
             </div>
             <div>
               <h4>开发者</h4>
+              <RouterLink to="/docs">接入文档</RouterLink>
               <RouterLink to="/api-relay">API 中转</RouterLink>
               <RouterLink to="/openai-api">OpenAI 接入</RouterLink>
               <RouterLink to="/login">控制台登录</RouterLink>

@@ -45,12 +45,18 @@ const routes: RouteRecordRaw[] = [
     meta: {
       requiresAuth: false,
       // 与 index.html / utils/seo.ts 的首页标题一致（updateRouteSeo 会最终覆盖为同一字符串）
-      title: 'ChatGPT Plus/Pro 代充值与成品号独享账号'
+      title: 'AI API 接入与会员充值、成品号服务'
     }
   },
   {
     path: '/home',
     redirect: '/'
+  },
+  {
+    path: '/docs',
+    name: 'ApiDocs',
+    component: () => import('@/views/public/ApiDocsView.vue'),
+    meta: { requiresAuth: false, title: 'API 接入文档' }
   },
   {
     path: '/order',
@@ -929,10 +935,15 @@ const routes: RouteRecordRaw[] = [
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
-  scrollBehavior(_to, _from, savedPosition) {
+  scrollBehavior(to, _from, savedPosition) {
     // Scroll to saved position when using browser back/forward
     if (savedPosition) {
       return savedPosition
+    }
+    // Deep links such as /docs#client-codex and /#clients must land on the target,
+    // with room for the sticky header, instead of being reset to the page top.
+    if (to.hash) {
+      return { el: to.hash, top: 92 }
     }
     // Scroll to top for new routes
     return { top: 0 }

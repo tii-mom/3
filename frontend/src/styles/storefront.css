@@ -270,6 +270,24 @@
   border: 1px solid var(--ui-line);
 }
 .sh-fab svg { width: 18px; }
+
+/* Bridge from the API landing to the existing membership storefront. */
+.sh-shop-bridge {
+  padding-block: clamp(28px, 3.3vw, 42px);
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+  scroll-margin-top: 76px;
+}
+.sh-shop-bridge__in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+}
+.sh-shop-bridge__copy { max-width: 760px; }
+.sh-shop-bridge .sh-section-tag { color: var(--ui-link); font-weight: 650; letter-spacing: .04em; }
+.sh-shop-bridge .sh-h2 { margin: 5px 0 7px; font-size: clamp(25px, 2.6vw, 32px); letter-spacing: -.04em; }
+.sh-shop-bridge p { color: var(--ui-muted); font-size: 13px; line-height: 1.8; }
 @media (max-width: 1500px) {
   .sh-fab {
     right: 8px;
@@ -370,6 +388,8 @@
   .sh-flow h3 { line-height: 34px; font-size: 18px; }
   .sh-closing__side { font-size: 13px; gap: 16px; }
   .sh-upgrade-link { font-size: 12px; }
+  .sh-shop-bridge__in { align-items: flex-start; flex-direction: column; gap: 15px; }
+  .sh-shop-bridge { scroll-margin-top: 63px; }
 }
 @media (max-width: 440px) {
   .sh-tab img, .sh-tab svg { display: none; }
