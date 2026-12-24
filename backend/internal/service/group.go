@@ -328,3 +328,29 @@ func computePeakAwareMultipliers(apiKey *APIKey, base float64, now time.Time) (t
 	text = base * peak
 	return
 }
+
+// isOpenCodeGoAccount 判断账号是否为 OpenCode Go 订阅上游（OpenAI API Key 型，base_url 指向 opencode.ai）。
+func isOpenCodeGoAccount(account *Account) bool {
+	if account == nil || account.Platform != PlatformOpenAI || account.Type != AccountTypeAPIKey {
+		return false
+	}
+	baseURL := strings.ToLower(strings.TrimSpace(account.GetOpenAIBaseURL()))
+	return strings.Contains(baseURL, "opencode.ai")
+}
+
+// openCodeGoPeakFactor 按 OpenCode Go 官方高峰窗口返回计费因子：
+// 工作日 UTC 01:00–04:00 与 06:00–10:00 为 ×2（对应北京时间 09–12、14–18），其余 ×1。
+// 与分组倍率相乘：正常 0.38 折 → 高峰 0.76 折，毛利率恒定。
+func openCodeGoPeakFactor(now time.Time) float64 {
+	u := now.UTC()
+	switch u.Weekday() {
+	case time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday:
+	default:
+		return 1.0
+	}
+	minutes := u.Hour()*60 + u.Minute()
+	if (minutes >= 60 && minutes < 240) || (minutes >= 360 && minutes < 600) {
+		return 2.0
+	}
+	return 1.0
+}

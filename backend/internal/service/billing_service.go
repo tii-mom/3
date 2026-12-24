@@ -419,6 +419,14 @@ func (s *BillingService) initFallbackPricing() {
 		CacheReadPricePerToken: 2e-8,
 		SupportsCacheBreakdown: false,
 	}
+	// OpenCode Go 内置价（DeepSeek V4.1 Flash 1214；高峰时段由计费倍率 ×2 对齐官方窗口）。
+	// 写在 fallbackPrices 而非 model_pricing.json，避免被远程定价刷新覆盖。
+	s.fallbackPrices["deepseek-v4.1-flash"] = &ModelPricing{
+		InputPricePerToken:     1.5e-7, // $0.15 / 1M
+		OutputPricePerToken:    6e-7,   // $0.60 / 1M
+		CacheReadPricePerToken: 3e-9,   // $0.003 / 1M
+		SupportsCacheBreakdown: true,
+	}
 	// OpenAI GPT-5.2（本地兜底）
 	s.fallbackPrices["gpt-5.2"] = &ModelPricing{
 		InputPricePerToken:             1.75e-6,

@@ -163,6 +163,10 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// 不并入上面的 Resolve，以免污染 user:group 倍率缓存。
 	baseMultiplier := multiplier
 	multiplier, imageMultiplier := computePeakAwareMultipliers(apiKey, baseMultiplier, timezone.Now())
+	// OpenCode Go 上游按官方高峰窗口扣双倍额度，用户侧同步 ×2（正常 0.38 折 → 高峰 0.76 折）
+	if isOpenCodeGoAccount(account) {
+		multiplier *= openCodeGoPeakFactor(time.Now().UTC())
+	}
 	videoMultiplier := resolveVideoRateMultiplier(apiKey, baseMultiplier)
 
 	var cost *CostBreakdown

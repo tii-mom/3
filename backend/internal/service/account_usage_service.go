@@ -125,6 +125,7 @@ type UsageCache struct {
 	antigravityFlight singleflight.Group // 防止同一 Antigravity 账号的并发请求击穿缓存
 	openAIProbeCache  sync.Map           // accountID -> time.Time
 	grokProbeCache    sync.Map           // accountID -> last billing probe attempt
+	openCodeCache     sync.Map           // accountID -> *openCodeUsageCacheEntry
 }
 
 // NewUsageCache 创建 UsageCache 实例
@@ -186,6 +187,7 @@ type UsageInfo struct {
 	UpdatedAt          *time.Time     `json:"updated_at,omitempty"`           // 更新时间
 	FiveHour           *UsageProgress `json:"five_hour"`                      // 5小时窗口
 	SevenDay           *UsageProgress `json:"seven_day,omitempty"`            // 7天窗口
+	Monthly            *UsageProgress `json:"monthly,omitempty"`              // 月度窗口（OpenCode Go）
 	SevenDaySonnet     *UsageProgress `json:"seven_day_sonnet,omitempty"`     // 7天Sonnet窗口
 	SevenDayFable      *UsageProgress `json:"seven_day_fable,omitempty"`      // 7天Fable窗口（响应头 7d_oi）
 	GeminiSharedDaily  *UsageProgress `json:"gemini_shared_daily,omitempty"`  // Gemini shared pool RPD (Google One / Code Assist)
@@ -336,6 +338,98 @@ func NewAccountUsageService(
 // OAuth账号: 调用Anthropic API获取真实数据（需要profile scope），API响应缓存10分钟，窗口统计缓存1分钟
 // Setup Token账号: 根据session_window推算5h窗口，7d数据不可用（没有profile scope）
 // API Key账号: 不支持usage查询
+type openCodeUsageCacheEntry struct {
+	usage     *UsageInfo
+	timestamp time.Time
+}
+
+type openCodeUsageWindow struct {
+	Status   string  `json:"status"`
+	Percent  float64 `json:"percent"`
+	ResetsAt string  `json:"resetsAt"`
+}
+
+type openCodeUsageResponse struct {
+	Usage struct {
+		Rolling openCodeUsageWindow `json:"rolling"`
+		Weekly  openCodeUsageWindow `json:"weekly"`
+		Monthly openCodeUsageWindow `json:"monthly"`
+	} `json:"usage"`
+}
+
+func openCodeGoUsageURL(baseURL string) string {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	base = strings.TrimSuffix(base, "/v1")
+	if base == "" {
+		return "https://opencode.ai/zen/go/v1/usage"
+	}
+	return base + "/v1/usage"
+}
+
+func openCodeUsageProgress(w openCodeUsageWindow) *UsageProgress {
+	if w.Status == "" && w.ResetsAt == "" {
+		return nil
+	}
+	p := &UsageProgress{Utilization: w.Percent}
+	if t, err := time.Parse(time.RFC3339, w.ResetsAt); err == nil {
+		p.ResetsAt = &t
+		remaining := int(time.Until(t).Seconds())
+		if remaining < 0 {
+			remaining = 0
+		}
+		p.RemainingSeconds = remaining
+	}
+	return p
+}
+
+// getOpenCodeGoUsage 从 OpenCode Go 官方 /v1/usage 拉取 5h 滚动 / 周 / 月三档额度。
+func (s *AccountUsageService) getOpenCodeGoUsage(ctx context.Context, account *Account, force bool) (*UsageInfo, error) {
+	if !force && s.cache != nil {
+		if cached, ok := s.cache.openCodeCache.Load(account.ID); ok {
+			if entry, ok := cached.(*openCodeUsageCacheEntry); ok && time.Since(entry.timestamp) < 5*time.Minute {
+				return entry.usage, nil
+			}
+		}
+	}
+	apiKey := strings.TrimSpace(account.GetOpenAIApiKey())
+	if apiKey == "" {
+		return nil, fmt.Errorf("no OpenCode API key available")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, openCodeGoUsageURL(account.GetOpenAIBaseURL()), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	account.ApplyHeaderOverrides(req.Header)
+
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("opencode usage endpoint returned HTTP %d", resp.StatusCode)
+	}
+	var payload openCodeUsageResponse
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	usage := &UsageInfo{
+		Source:    "active",
+		UpdatedAt: &now,
+		FiveHour:  openCodeUsageProgress(payload.Usage.Rolling),
+		SevenDay:  openCodeUsageProgress(payload.Usage.Weekly),
+		Monthly:   openCodeUsageProgress(payload.Usage.Monthly),
+	}
+	if s.cache != nil {
+		s.cache.openCodeCache.Store(account.ID, &openCodeUsageCacheEntry{usage: usage, timestamp: now})
+	}
+	return usage, nil
+}
+
 func (s *AccountUsageService) GetUsage(ctx context.Context, accountID int64, force ...bool) (*UsageInfo, error) {
 	forceProbe := len(force) > 0 && force[0]
 
@@ -346,6 +440,14 @@ func (s *AccountUsageService) GetUsage(ctx context.Context, accountID int64, for
 
 	if account.Platform == PlatformOpenAI && account.Type == AccountTypeOAuth {
 		usage, err := s.getOpenAIUsage(ctx, account, forceProbe)
+		if err == nil {
+			s.tryClearRecoverableAccountError(ctx, account)
+		}
+		return usage, err
+	}
+
+	if isOpenCodeGoAccount(account) {
+		usage, err := s.getOpenCodeGoUsage(ctx, account, forceProbe)
 		if err == nil {
 			s.tryClearRecoverableAccountError(ctx, account)
 		}

@@ -118,6 +118,41 @@
       </div>
     </template>
 
+    <!-- OpenCode Go: 官方 /v1/usage 5h 滚动 / 周 / 月三档额度 -->
+    <template v-else-if="isOpenCodeGo">
+      <div v-if="loading" class="space-y-1.5">
+        <div class="h-3 w-[32px] animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
+        <div class="h-1.5 w-8 animate-pulse rounded-full bg-gray-200 dark:bg-dark-700"></div>
+      </div>
+      <div v-else-if="usageInfo" class="space-y-1">
+        <div v-if="usageInfo.error" class="text-xs text-amber-600 dark:text-amber-400 truncate max-w-[200px]" :title="usageInfo.error">
+          {{ usageInfo.error }}
+        </div>
+        <UsageProgressBar
+          v-if="usageInfo.five_hour"
+          label="5h"
+          :utilization="usageInfo.five_hour.utilization"
+          :resets-at="usageInfo.five_hour.resets_at"
+          color="indigo"
+        />
+        <UsageProgressBar
+          v-if="usageInfo.seven_day"
+          label="7d"
+          :utilization="usageInfo.seven_day.utilization"
+          :resets-at="usageInfo.seven_day.resets_at"
+          color="emerald"
+        />
+        <UsageProgressBar
+          v-if="usageInfo.monthly"
+          label="30d"
+          :utilization="usageInfo.monthly.utilization"
+          :resets-at="usageInfo.monthly.resets_at"
+          color="amber"
+        />
+      </div>
+      <div v-else class="text-xs text-gray-400">-</div>
+    </template>
+
     <!-- OpenAI OAuth accounts: single source from /usage API -->
     <template v-else-if="account.platform === 'openai' && account.type === 'oauth'">
       <div v-if="hasOpenAIUsageFallback" class="space-y-1">
@@ -670,14 +705,23 @@ let desktopViewportMediaQuery: MediaQueryList | null = null
 let desktopViewportListener: ((event: MediaQueryListEvent) => void) | null = null
 let visibilityObserver: IntersectionObserver | null = null
 
+// OpenCode Go 订阅账号：base_url 指向 opencode.ai 的 OpenAI API Key 账号
+const isOpenCodeGo = computed(() => {
+  if (props.account.platform !== 'openai' || props.account.type !== 'apikey') return false
+  const baseUrl = String(props.account.credentials?.base_url ?? '').toLowerCase()
+  return baseUrl.includes('opencode.ai')
+})
+
 // Show usage windows for OAuth and Setup Token accounts
 const showUsageWindows = computed(() => {
   // Gemini: we can always compute local usage windows from DB logs (simulated quotas).
   if (props.account.platform === 'gemini') return true
+  if (isOpenCodeGo.value) return true
   return props.account.type === 'oauth' || props.account.type === 'setup-token'
 })
 
 const shouldFetchUsage = computed(() => {
+  if (isOpenCodeGo.value) return true
   if (props.account.platform === 'anthropic') {
     return props.account.type === 'oauth' || props.account.type === 'setup-token'
   }
