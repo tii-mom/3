@@ -52,7 +52,7 @@ func envBool(key string, fallback bool) bool {
 	if value == "" {
 		return fallback
 	}
-	return !(value == "0" || value == "false" || value == "no" || value == "off")
+	return value != "0" && value != "false" && value != "no" && value != "off"
 }
 
 func loadA9RuntimeConfig() A9RuntimeConfig {

@@ -141,7 +141,6 @@ docs/*
 !docs/ASYNC_IMAGE_TASKS.md
 !docs/legal/
 !docs/legal/*.md
-!docs/A9_INTEGRATION.md
 .serena/
 .codex/
 .playwright-cli/

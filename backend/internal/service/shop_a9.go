@@ -337,7 +337,7 @@ func (s *ShopService) attachA9PaymentsToOrders(ctx context.Context, orders []Sho
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	byOrder := map[int64]*A9PaymentView{}
 	for rows.Next() {
 		record, err := scanA9Payment(rows)

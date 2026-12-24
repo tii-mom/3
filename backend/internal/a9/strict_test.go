@@ -25,6 +25,20 @@ func strictFixture(t *testing.T, name string) []byte {
 	return data
 }
 
+func strictJSONArray(t *testing.T, value any) []any {
+	t.Helper()
+	items, ok := value.([]any)
+	require.True(t, ok, "expected JSON array, got %T", value)
+	return items
+}
+
+func strictJSONObject(t *testing.T, value any) map[string]any {
+	t.Helper()
+	item, ok := value.(map[string]any)
+	require.True(t, ok, "expected JSON object, got %T", value)
+	return item
+}
+
 // newStrictFixtureServer serves a captured real A9 mainnet transfer and its
 // finalized sender/receiver transactions. Tests may replace any route's body.
 func newStrictFixtureServer(t *testing.T, mutate func(path string, data []byte) ([]byte, int)) (*httptest.Server, *int32) {
@@ -196,8 +210,11 @@ func TestStrictRejectsAbortedSenderWithoutSettling(t *testing.T) {
 		}
 		var envelope map[string]any
 		require.NoError(t, json.Unmarshal(data, &envelope))
-		tx := envelope["transactions"].([]any)[0].(map[string]any)
-		tx["description"].(map[string]any)["aborted"] = true
+		transactions := strictJSONArray(t, envelope["transactions"])
+		require.NotEmpty(t, transactions)
+		tx := strictJSONObject(t, transactions[0])
+		description := strictJSONObject(t, tx["description"])
+		description["aborted"] = true
 		changed, err := json.Marshal(envelope)
 		require.NoError(t, err)
 		return changed, 200
@@ -214,7 +231,9 @@ func TestStrictTreatsUnfinalizedOrAheadBlockAsPending(t *testing.T) {
 			}
 			var envelope map[string]any
 			require.NoError(t, json.Unmarshal(data, &envelope))
-			tx := envelope["transactions"].([]any)[0].(map[string]any)
+			transactions := strictJSONArray(t, envelope["transactions"])
+			require.NotEmpty(t, transactions)
+			tx := strictJSONObject(t, transactions[0])
 			tx["finality"] = "pending"
 			changed, err := json.Marshal(envelope)
 			require.NoError(t, err)
@@ -270,7 +289,9 @@ func TestStrictFailClosedOnRPCAndContradictoryEvidence(t *testing.T) {
 			}
 			var envelope map[string]any
 			require.NoError(t, json.Unmarshal(data, &envelope))
-			tx := envelope["transactions"].([]any)[0].(map[string]any)
+			transactions := strictJSONArray(t, envelope["transactions"])
+			require.NotEmpty(t, transactions)
+			tx := strictJSONObject(t, transactions[0])
 			tx["account"] = "0:" + strings.Repeat("1", 64)
 			changed, err := json.Marshal(envelope)
 			require.NoError(t, err)

@@ -164,7 +164,7 @@ func (c *TonCenterClient) doJSON(ctx context.Context, method, fullURL string, bo
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return err
