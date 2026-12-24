@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
-import { API_CAPABILITY_STRIP, API_PROTOCOL_TAGS } from '@/content/api-docs'
+import { API_CAPABILITY_STRIP } from '@/content/api-docs'
+import ApiRoutingCore from './ApiRoutingCore.vue'
 </script>
 
 <template>
@@ -20,9 +21,7 @@ import { API_CAPABILITY_STRIP, API_PROTOCOL_TAGS } from '@/content/api-docs'
           <p class="api-kicker">多协议与多能力</p>
           <h2>按你的工具选择接入方式</h2>
           <p>从对话、Responses 到 Claude Messages，同一份密钥体系，按需选用。</p>
-          <ul class="api-tag-list" aria-label="接入协议与能力">
-            <li v-for="tag in API_PROTOCOL_TAGS" :key="tag">{{ tag }}</li>
-          </ul>
+          <ApiRoutingCore />
         </div>
       </div>
 

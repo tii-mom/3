@@ -271,6 +271,7 @@ export function buildApiClientGuides(apiBaseUrl?: string | null): ApiClientGuide
 export const API_QUICKSTART = [
   {
     num: '01',
+    icon: 'key',
     title: '创建 API Key',
     description: '登录 3API 控制台，在「API 密钥」中创建独立密钥，并确认分组可用模型。',
     to: '/keys',
@@ -278,6 +279,7 @@ export const API_QUICKSTART = [
   },
   {
     num: '02',
+    icon: 'code',
     title: '配置接入',
     description: '按客户端文档填写 3API 地址、API Key 和实际可用的模型 ID。',
     to: '/docs#quickstart',
@@ -285,11 +287,20 @@ export const API_QUICKSTART = [
   },
   {
     num: '03',
+    icon: 'pulse',
     title: '查看用量',
     description: '回到控制台查看调用与 Token 用量，异常时按独立密钥定位来源。',
     to: '/usage',
     requiresAuth: true,
   },
+] as const
+
+/** Compact routes used by the lightweight routing-map component. */
+export const API_ROUTING_PROTOCOLS = [
+  { id: 'chat', label: 'Chat', caption: 'Completions', endpoint: '/v1/chat/completions' },
+  { id: 'responses', label: 'Responses', caption: 'API', endpoint: '/v1/responses' },
+  { id: 'claude', label: 'Claude', caption: 'Messages', endpoint: '/v1/messages' },
+  { id: 'image', label: 'Image', caption: 'Generations', endpoint: '/v1/images/generations' },
 ] as const
 
 export const API_PROTOCOL_TAGS = [

@@ -15,12 +15,25 @@ import {
 import ApiCodeBlock from '@/components/home/api/ApiCodeBlock.vue'
 import ApiCopyButton from '@/components/home/api/ApiCopyButton.vue'
 import ApiGuideArticle from '@/components/home/api/ApiGuideArticle.vue'
+import ApiRoutingCore from '@/components/home/api/ApiRoutingCore.vue'
+import ApiScrollProgress from '@/components/home/api/ApiScrollProgress.vue'
+import { useScrollSpy } from '@/composables/useScrollSpy'
 import '@/styles/api-landing.css'
 import '@/styles/api-docs.css'
+import '@/styles/api-motion.css'
 
 const appStore = useAppStore()
 const auth = useAuthStore()
 const navOpen = ref(false)
+const tocItems = [
+  { id: 'quickstart', label: '快速开始' },
+  { id: 'auth', label: '认证与 Base URL' },
+  { id: 'endpoints', label: 'API 端点' },
+  { id: 'clients', label: '客户端指南' },
+  { id: 'faq', label: '常见问题' },
+  { id: 'related', label: '相关页面' },
+] as const
+const { activeId: activeSection } = useScrollSpy(tocItems.map((item) => item.id))
 
 const apiOrigin = computed(() => normalizeApiOrigin(appStore.apiBaseUrl))
 const apiV1 = computed(() => openAiBaseUrl(apiOrigin.value))
@@ -61,6 +74,7 @@ const relatedLinks = [
 
 <template>
   <div class="docs-page">
+    <ApiScrollProgress />
     <header class="docs-header">
       <div class="docs-header__in">
         <RouterLink to="/" class="docs-brand" aria-label="3API 首页">
@@ -106,15 +120,20 @@ const relatedLinks = [
     <main>
       <section id="overview" class="docs-hero">
         <div class="docs-hero__in">
-          <p class="api-eyebrow"><span class="api-eyebrow__dot" aria-hidden="true" />3API DOCS · API ACCESS</p>
-          <h1>API 接入文档</h1>
-          <p class="docs-hero__desc">
-            从创建 API Key 到连接 Claude Code、Codex、OpenCode 等客户端，按 3API 实际支持的接口与配置说明进行接入。
-          </p>
-          <div class="docs-hero__meta">
-            <span>OpenAI 兼容 Base URL</span>
-            <code>{{ apiV1 }}</code>
-            <ApiCopyButton :text="apiV1" label="复制 OpenAI Base URL" />
+          <div class="docs-hero__copy">
+            <span class="api-live-pill"><i aria-hidden="true" />3API DOCS</span>
+            <h1>API 接入文档</h1>
+            <p class="docs-hero__desc">
+              从创建 API Key 到连接 Claude Code、Codex、OpenCode 等客户端，按 3API 实际支持的接口与配置说明进行接入。
+            </p>
+            <div class="docs-hero__meta">
+              <span>OpenAI 兼容 Base URL</span>
+              <code>{{ apiV1 }}</code>
+              <ApiCopyButton :text="apiV1" label="复制 OpenAI Base URL" />
+            </div>
+          </div>
+          <div class="docs-hero__route">
+            <ApiRoutingCore />
           </div>
         </div>
       </section>
@@ -123,12 +142,13 @@ const relatedLinks = [
         <aside class="docs-aside">
           <nav class="docs-toc" aria-label="本页目录">
             <p>本页目录</p>
-            <a href="#quickstart">快速开始</a>
-            <a href="#auth">认证与 Base URL</a>
-            <a href="#endpoints">API 端点</a>
-            <a href="#clients">客户端指南</a>
-            <a href="#faq">常见问题</a>
-            <a href="#related">相关页面</a>
+            <a
+              v-for="item in tocItems"
+              :key="item.id"
+              :href="`#${item.id}`"
+              :class="{ 'is-active': activeSection === item.id }"
+              :aria-current="activeSection === item.id ? 'location' : undefined"
+            >{{ item.label }}</a>
           </nav>
           <RouterLink to="/" class="docs-back">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H6M12 5l-7 7 7 7" /></svg>

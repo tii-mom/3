@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { useAuthStore } from '@/stores'
 import type { ApiClientGuide } from '@/content/api-docs'
@@ -9,6 +9,10 @@ const props = defineProps<{ guides: ApiClientGuide[] }>()
 const auth = useAuthStore()
 const activeId = ref(props.guides[0]?.id || '')
 const activeGuide = computed(() => props.guides.find((guide) => guide.id === activeId.value) || props.guides[0])
+const activeIndex = computed(() => Math.max(0, props.guides.findIndex((guide) => guide.id === activeId.value)))
+const counterLabel = computed(() => `${String(activeIndex.value + 1).padStart(2, '0')} / ${String(props.guides.length).padStart(2, '0')}`)
+const previousGuide = computed(() => props.guides[(activeIndex.value - 1 + props.guides.length) % props.guides.length])
+const nextGuide = computed(() => props.guides[(activeIndex.value + 1) % props.guides.length])
 const keyTarget = computed<RouteLocationRaw>(() => auth.isAuthenticated
   ? '/keys'
   : { path: '/login', query: { redirect: '/keys' } })
@@ -21,9 +25,15 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
   else if (event.key === 'End') next = props.guides.length - 1
   else return
   event.preventDefault()
-  const nextGuide = props.guides[next]
-  activeId.value = nextGuide.id
-  requestAnimationFrame(() => document.getElementById(`api-client-tab-${nextGuide.id}`)?.focus())
+  const selectedGuide = props.guides[next]
+  activeId.value = selectedGuide.id
+  nextTick(() => document.getElementById(`api-client-tab-${selectedGuide.id}`)?.focus())
+}
+
+function stepGuide(delta: number) {
+  if (!props.guides.length) return
+  const next = (activeIndex.value + delta + props.guides.length) % props.guides.length
+  activeId.value = props.guides[next].id
 }
 </script>
 
@@ -66,44 +76,69 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
           :aria-labelledby="`api-client-tab-${activeGuide.id}`"
           tabindex="0"
         >
-          <header class="api-client-panel__head">
-            <div>
-              <p class="api-kicker">CLIENT GUIDE</p>
-              <h3>{{ activeGuide.name }}</h3>
-            </div>
-            <span class="api-protocol-badge">{{ activeGuide.protocol }}</span>
-          </header>
-          <p class="api-client-panel__summary">{{ activeGuide.summary }}</p>
-          <dl class="api-client-meta">
-            <div class="api-client-meta__row">
-              <dt>{{ activeGuide.baseLabel }}</dt>
-              <dd>
-                <code>{{ activeGuide.baseUrl }}</code>
-                <ApiCopyButton
-                  v-if="activeGuide.baseCopyable"
-                  :text="activeGuide.baseUrl"
-                  :label="`复制 ${activeGuide.baseLabel}`"
-                  hide-label
-                />
-              </dd>
-            </div>
-            <div class="api-client-meta__row">
-              <dt>模型</dt>
-              <dd><code>YOUR_MODEL_ID</code><span class="api-client-meta__hint">{{ activeGuide.modelHint }}</span></dd>
-            </div>
-          </dl>
-          <ol class="api-client-steps">
-            <li v-for="(step, index) in activeGuide.steps" :key="index">{{ step }}</li>
-          </ol>
-          <footer class="api-client-panel__foot">
-            <RouterLink :to="`/docs#client-${activeGuide.id}`" class="api-link">
-              查看完整接入文档
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7" /></svg>
-            </RouterLink>
-            <RouterLink :to="keyTarget" class="api-link api-link--accent">
-              获取 API Key
-            </RouterLink>
-          </footer>
+          <div :key="activeGuide.id" class="api-client-panel__content">
+            <header class="api-client-panel__head">
+              <div>
+                <p class="api-kicker">CLIENT GUIDE</p>
+                <h3>{{ activeGuide.name }}</h3>
+              </div>
+              <div class="api-client-panel__tools">
+                <span class="api-protocol-badge">{{ activeGuide.protocol }}</span>
+                <span class="api-client-counter" aria-hidden="true">{{ counterLabel }}</span>
+                <span class="api-client-pager">
+                  <button
+                    id="api-client-prev"
+                    type="button"
+                    class="api-client-pager__btn"
+                    :aria-label="`上一个客户端：${previousGuide?.name || ''}`"
+                    @click="stepGuide(-1)"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+                  </button>
+                  <button
+                    id="api-client-next"
+                    type="button"
+                    class="api-client-pager__btn"
+                    :aria-label="`下一个客户端：${nextGuide?.name || ''}`"
+                    @click="stepGuide(1)"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+                  </button>
+                </span>
+              </div>
+            </header>
+            <p class="api-client-panel__summary">{{ activeGuide.summary }}</p>
+            <dl class="api-client-meta">
+              <div class="api-client-meta__row">
+                <dt>{{ activeGuide.baseLabel }}</dt>
+                <dd>
+                  <code>{{ activeGuide.baseUrl }}</code>
+                  <ApiCopyButton
+                    v-if="activeGuide.baseCopyable"
+                    :text="activeGuide.baseUrl"
+                    :label="`复制 ${activeGuide.baseLabel}`"
+                    hide-label
+                  />
+                </dd>
+              </div>
+              <div class="api-client-meta__row">
+                <dt>模型</dt>
+                <dd><code>YOUR_MODEL_ID</code><span class="api-client-meta__hint">{{ activeGuide.modelHint }}</span></dd>
+              </div>
+            </dl>
+            <ol class="api-client-steps">
+              <li v-for="(step, index) in activeGuide.steps" :key="index">{{ step }}</li>
+            </ol>
+            <footer class="api-client-panel__foot">
+              <RouterLink :to="`/docs#client-${activeGuide.id}`" class="api-link">
+                查看完整接入文档
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7" /></svg>
+              </RouterLink>
+              <RouterLink :to="keyTarget" class="api-link api-link--accent">
+                获取 API Key
+              </RouterLink>
+            </footer>
+          </div>
         </article>
       </div>
     </div>

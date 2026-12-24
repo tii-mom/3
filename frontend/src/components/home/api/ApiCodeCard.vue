@@ -99,14 +99,16 @@ function onTabKeydown(event: KeyboardEvent) {
     </div>
 
     <div id="api-sample-panel" role="tabpanel" :aria-labelledby="`api-sample-tab-${active}`">
-      <div class="api-code-card__endpoint">
-        <span class="api-method">POST</span>
-        <code>{{ currentTab.path }}</code>
-        <ApiCopyButton :text="endpoint" label="复制完整端点" hide-label />
-      </div>
-      <div class="api-code-card__body">
-        <ApiCodeBlock :label="`POST ${currentTab.path}`" :code="request" language="bash" copy-label="复制请求示例" />
-        <ApiCodeBlock label="响应示例" :code="response" language="json" copy-label="复制响应示例" />
+      <div :key="active" class="api-code-card__content">
+        <div class="api-code-card__endpoint">
+          <span class="api-method">POST</span>
+          <code>{{ currentTab.path }}</code>
+          <ApiCopyButton :text="endpoint" label="复制完整端点" hide-label />
+        </div>
+        <div class="api-code-card__body">
+          <ApiCodeBlock :label="`POST ${currentTab.path}`" :code="request" language="bash" copy-label="复制请求示例" />
+          <ApiCodeBlock label="响应示例" :code="response" language="json" copy-label="复制响应示例" />
+        </div>
       </div>
     </div>
 

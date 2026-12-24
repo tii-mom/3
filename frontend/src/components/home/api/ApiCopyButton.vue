@@ -19,7 +19,7 @@ const { copied, copyToClipboard } = useClipboard()
   <button
     type="button"
     class="api-copy"
-    :class="[`api-copy--${variant}`, { 'api-copy--icon': hideLabel }]"
+    :class="[`api-copy--${variant}`, { 'api-copy--icon': hideLabel, 'is-copied': copied }]"
     :aria-label="copied ? `${label}：已复制` : label"
     :title="copied ? '已复制' : label"
     @click="copyToClipboard(props.text, `${props.label}已复制`)"

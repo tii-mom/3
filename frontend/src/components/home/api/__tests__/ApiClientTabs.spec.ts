@@ -52,4 +52,19 @@ describe('ApiClientTabs', () => {
     await flushPromises()
     expect(wrapper.find('#api-client-tab-compatible-client').attributes('aria-selected')).toBe('true')
   })
+
+  it('steps to the next and previous client with the pager controls', async () => {
+    const wrapper = mountTabs()
+    expect(wrapper.find('#api-client-panel h3').text()).toBe('Claude Code')
+    expect(wrapper.find('.api-client-counter').text()).toBe('01 / 08')
+
+    await wrapper.find('#api-client-next').trigger('click')
+    expect(wrapper.find('#api-client-panel h3').text()).toBe('Codex')
+    expect(wrapper.find('.api-client-counter').text()).toBe('02 / 08')
+    expect(wrapper.find('#api-client-tab-codex').attributes('aria-selected')).toBe('true')
+
+    await wrapper.find('#api-client-prev').trigger('click')
+    expect(wrapper.find('#api-client-panel h3').text()).toBe('Claude Code')
+    expect(wrapper.find('.api-client-counter').text()).toBe('01 / 08')
+  })
 })
