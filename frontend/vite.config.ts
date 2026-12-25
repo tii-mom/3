@@ -657,6 +657,14 @@ export default defineConfig(({ mode }) => {
               return 'vendor-i18n'
             }
 
+            // @ton/core evaluates Buffer.alloc at module initialization. It is
+            // only used by lazy wallet routes, so keep it out of the eagerly
+            // loaded vendor-misc chunk where it would run before entry
+            // polyfills establish globalThis.Buffer in production builds.
+            if (id.includes('/node_modules/@ton/') || id.includes('/node_modules/@tonconnect/')) {
+              return 'vendor-ton'
+            }
+
             // Stripe 仅在支付流程中按需加载，避免进入首页公共依赖。
             if (id.includes('/@stripe/stripe-js/')) {
               return 'vendor-stripe'
