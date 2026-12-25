@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import FAQ_ITEMS from '@/content/home-faq.json'
 import {
   publicShopAPI,
@@ -22,6 +23,7 @@ import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 
 const { vReveal } = useRevealOnScroll()
 const { copyToClipboard } = useClipboard()
+const router = useRouter()
 const {
   isLoggedIn,
   submitting,
@@ -264,6 +266,20 @@ function openSheet(product: PublicProduct) {
   sheetOpen.value = true
 }
 
+/** A9 is an authenticated on-chain checkout: hand off to /shop with this
+ *  product and the A9 payment option preselected. Guests sign in first. */
+function openA9Checkout() {
+  const product = selectedProduct.value
+  if (!product) return
+  const target = `/shop?product=${product.id}&method=a9&buy=1`
+  sheetOpen.value = false
+  if (isLoggedIn.value) {
+    void router.push(target)
+  } else {
+    void router.push({ path: '/login', query: { redirect: target } })
+  }
+}
+
 function openBannerProduct(productID: number) {
   const product = products.value.find((item) => item.id === productID)
   if (!product) return
@@ -444,6 +460,7 @@ function colCount(total: number) {
                   :product="product"
                   :index="index"
                   :show-commission="isLoggedIn"
+                  :show-a9-price="true"
                   :aff-code="affCode"
                   @select="openSheet"
                 />
@@ -774,6 +791,7 @@ function colCount(total: number) {
       :wallet-available-minor="walletAvailableMinor"
       @close="sheetOpen = false"
       @submit="handleSubmit"
+      @a9-checkout="openA9Checkout"
     />
 
     <BaseDialog :show="payDialog.open" title="请完成支付" width="narrow" @close="closePayDialog">

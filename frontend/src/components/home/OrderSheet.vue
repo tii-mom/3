@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores'
+import { formatA9Raw } from '@/api/a9'
 import { formatCNY, FULFILLMENT_LABELS, deliveryRequirement, type PublicProduct } from '@/api/publicShop'
 import { resolveShopAssetUrl } from '@/api/shop'
 import type { GuestPaymentOption } from '@/composables/useGuestCheckout'
@@ -26,6 +27,7 @@ const isLoggedIn = computed(() => !!authStore.isAuthenticated)
 const emit = defineEmits<{
   close: []
   submit: [payload: { contact: string; paymentType: string; useWallet: boolean }]
+  a9Checkout: []
 }>()
 
 const contact = ref('')
@@ -69,6 +71,9 @@ const methods = computed(() => {
   return (props.paymentMethods || []).filter((method) => amountFitsMethod(method, payableMinor.value))
 })
 const noMethodAvailable = computed(() => !fullyPaidByWallet.value && methods.value.length === 0)
+const a9Available = computed(() =>
+  !!props.product?.price_a9_available && Number(props.product?.price_a9_raw || 0) > 0
+)
 
 const requirement = computed(() => deliveryRequirement(props.product?.fulfillment_mode || 'manual'))
 
@@ -243,6 +248,19 @@ function submit() {
               @click="paymentType = method.value"
             >
               {{ method.label }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="a9Available && !fullyPaidByWallet" class="sheet__field" data-testid="order-sheet-a9">
+          <span class="sheet__label">A9 代币（TON）支付</span>
+          <div class="sheet__a9">
+            <div class="sheet__a9-copy">
+              <p class="sheet__a9-price">A9 定价 <strong>{{ formatA9Raw(product?.price_a9_raw) }} A9</strong></p>
+              <p>需登录并绑定 TON 钱包；将前往商城带入当前商品并使用 A9 结算。</p>
+            </div>
+            <button type="button" class="sheet__a9-btn" data-testid="order-sheet-a9-btn" @click="emit('a9Checkout')">
+              {{ isLoggedIn ? '使用 A9 支付 →' : '登录后使用 A9 支付 →' }}
             </button>
           </div>
         </div>
@@ -517,6 +535,53 @@ function submit() {
   color: var(--sh-accent-text, #b34b1f);
   background: var(--sh-accent-soft, rgba(216, 90, 40, 0.08));
   font-weight: 500;
+}
+
+.sheet__a9 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(216, 90, 40, 0.32);
+  background: rgba(216, 90, 40, 0.06);
+}
+
+.sheet__a9-copy p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--sh-text-2, #56565f);
+}
+
+.sheet__a9-copy .sheet__a9-price {
+  margin-bottom: 2px;
+  color: var(--sh-text, #09090b);
+  font-size: 13px;
+}
+
+.sheet__a9-btn {
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: none;
+  background: var(--sh-accent, #d85a28);
+  color: var(--sh-accent-fg, #fff);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+@media (max-width: 480px) {
+  .sheet__a9 {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .sheet__a9-btn {
+    width: 100%;
+  }
 }
 
 /* 安全说明：中性信息块，不用红色，避免吓退用户 */

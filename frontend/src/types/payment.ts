@@ -1,6 +1,7 @@
 /**
  * Payment System Type Definitions
  */
+import type { A9CheckoutInfo, A9PaymentView } from '@/api/a9'
 
 // ==================== Enums / Union Types ====================
 
@@ -76,6 +77,8 @@ export interface CheckoutInfoResponse {
   stripe_publishable_key: string
   /** When true, Alipay payments on mobile always show the QR code instead of redirecting */
   alipay_force_qrcode?: boolean
+  /** Present when the backend A9 runtime and admin pricing switch are enabled */
+  a9?: A9CheckoutInfo
 }
 
 // ==================== Orders ====================
@@ -218,6 +221,9 @@ export interface CreateOrderResult {
   oauth?: WechatOAuthInfo
   jsapi?: WechatJSAPIPayload
   jsapi_payload?: WechatJSAPIPayload
+  /** Present only for payment_type=a9; authoritative invoice from the server */
+  a9_payment?: A9PaymentView
+  order_type?: OrderType
 }
 
 export type CurrencyAmounts = Record<string, number>

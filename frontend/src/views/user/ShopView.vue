@@ -634,6 +634,16 @@ async function scrollToQueryProduct() {
   if (!Number.isFinite(id) || id <= 0) return
   await nextTick()
   scrollToProduct(id)
+  if (route.query.buy === '1') {
+    const product = products.value.find(item => item.id === id)
+    if (product) {
+      openCheckout(product)
+      const method = Array.isArray(route.query.method) ? route.query.method[0] : route.query.method
+      if (method === 'a9' && checkoutDialog.open && checkoutMethodAvailable('a9')) {
+        checkoutDialog.method = 'a9'
+      }
+    }
+  }
 }
 
 async function loadCheckoutMethods() {

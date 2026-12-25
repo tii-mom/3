@@ -122,7 +122,13 @@ func (s *PaymentService) AdminCancelOrder(ctx context.Context, orderID int64) (s
 }
 
 func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, fs, op, ad string) (string, error) {
-	if o.PaymentTradeNo != "" || o.PaymentType != "" {
+	if o.PaymentType == a9PaymentType {
+		if fs == OrderStatusCancelled {
+			return "", infraerrors.BadRequest("A9_PAYMENT_NOT_CANCELLABLE", "A9 on-chain payments cannot be cancelled; wait for expiry")
+		}
+		// A9 payment orders have no upstream provider to query. Expiry is local;
+		// the A9 reconciler can still recover a verified payment inside grace.
+	} else if o.PaymentTradeNo != "" || o.PaymentType != "" {
 		if s.checkPaid(ctx, o) == checkPaidResultAlreadyPaid {
 			return checkPaidResultAlreadyPaid, nil
 		}

@@ -134,6 +134,26 @@
                 @select="selectedMethod = $event"
               />
             </div>
+            <div v-if="isA9Selected" class="card border border-orange-200 p-5 dark:border-orange-500/30" data-testid="a9-wallet-checkout">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p class="text-sm font-semibold text-gray-900 dark:text-white">A9 代币（TON）支付</p>
+                  <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
+                    需先登录本账号并绑定 TON 钱包；A9 数量按人民币应付额与后台 A9 定价换算，链上确认后自动入账，不收取法币通道费。
+                  </p>
+                </div>
+                <span class="rounded-full bg-orange-50 px-2.5 py-1 text-[11px] font-medium text-orange-700 dark:bg-orange-500/10 dark:text-orange-300">仅登录账号可用</span>
+              </div>
+              <p v-if="a9Wallet" class="mt-3 text-xs text-gray-600 dark:text-gray-300">
+                已绑定钱包：<code class="font-mono" :title="a9Wallet.wallet_address">{{ shortA9Wallet(a9Wallet.wallet_address) }}</code>
+              </p>
+              <template v-else>
+                <button type="button" class="btn-secondary mt-3 w-full justify-center rounded-xl px-4 py-2.5 sm:w-auto" :disabled="bindingA9" data-testid="bind-a9-wallet" @click="connectA9Wallet">
+                  {{ bindingA9 ? '等待钱包确认...' : '连接并绑定 TON 钱包' }}
+                </button>
+                <p class="mt-2 text-xs text-amber-700 dark:text-amber-300">绑定后才可提交 A9 支付；连接钱包只验证归属，不会转账。</p>
+              </template>
+            </div>
             <div v-if="validAmount > 0" class="card p-6">
               <div class="space-y-2 text-sm">
                 <div class="flex justify-between">
@@ -229,6 +249,26 @@
                   @select="selectedMethod = $event"
                 />
               </div>
+              <div v-if="isA9Selected" class="card border border-orange-200 p-5 dark:border-orange-500/30" data-testid="a9-wallet-checkout">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-semibold text-gray-900 dark:text-white">A9 代币（TON）支付</p>
+                    <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
+                      需先登录本账号并绑定 TON 钱包；订阅按套餐人民币价折算 A9，链上确认后自动开通，不收取法币通道费。
+                    </p>
+                  </div>
+                  <span class="rounded-full bg-orange-50 px-2.5 py-1 text-[11px] font-medium text-orange-700 dark:bg-orange-500/10 dark:text-orange-300">仅登录账号可用</span>
+                </div>
+                <p v-if="a9Wallet" class="mt-3 text-xs text-gray-600 dark:text-gray-300">
+                  已绑定钱包：<code class="font-mono" :title="a9Wallet.wallet_address">{{ shortA9Wallet(a9Wallet.wallet_address) }}</code>
+                </p>
+                <template v-else>
+                  <button type="button" class="btn-secondary mt-3 w-full justify-center rounded-xl px-4 py-2.5 sm:w-auto" :disabled="bindingA9" data-testid="bind-a9-wallet" @click="connectA9Wallet">
+                    {{ bindingA9 ? '等待钱包确认...' : '连接并绑定 TON 钱包' }}
+                  </button>
+                  <p class="mt-2 text-xs text-amber-700 dark:text-amber-300">绑定后才可提交 A9 支付；连接钱包只验证归属，不会转账。</p>
+                </template>
+              </div>
               <div v-if="feeRate > 0 && selectedPlan.price > 0" class="card p-6">
                 <div class="space-y-2 text-sm">
                   <div class="flex justify-between">
@@ -298,8 +338,26 @@
             <p v-if="checkout.help_text" class="text-center text-sm text-gray-500 dark:text-gray-400">{{ checkout.help_text }}</p>
           </div>
         </div>
+        <div v-if="a9Dialog.invoice && !a9Dialog.open && paymentPhase === 'select'" class="card border border-orange-200 p-4 dark:border-orange-500/30" data-testid="pending-a9-invoice">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="text-sm text-gray-700 dark:text-gray-200">
+              <p class="font-semibold">待支付的 A9 订单</p>
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                应付 <strong class="text-orange-700 dark:text-orange-300">{{ formatA9Raw(a9Dialog.invoice.amount_a9_raw) }} A9</strong>
+                · 单号 <span class="font-mono">{{ a9Dialog.invoice.order_no }}</span>
+              </p>
+            </div>
+            <button type="button" class="btn-primary px-4 py-2.5 text-sm" data-testid="reopen-a9-payment" @click="reopenA9Dialog">继续 A9 支付</button>
+          </div>
+        </div>
       </template>
     </div>
+    <A9PaymentDialog
+      :show="a9Dialog.open"
+      :invoice="a9Dialog.invoice"
+      @close="closeA9Dialog"
+      @paid="handleA9Paid"
+    />
     <!-- Renewal Plan Selection Modal -->
     <Teleport to="body">
       <Transition name="modal">
@@ -329,7 +387,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
@@ -337,6 +395,7 @@ import { usePaymentStore } from '@/stores/payment'
 import { useSubscriptionStore } from '@/stores/subscriptions'
 import { useAppStore } from '@/stores'
 import { paymentAPI } from '@/api/payment'
+import { a9API, computeA9RawFromCNY, formatA9Raw, type A9PaymentView, type A9WalletBinding } from '@/api/a9'
 import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
 import { isMobileDevice } from '@/utils/device'
 import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel, type PeakRateFields } from '@/utils/peak-rate'
@@ -359,7 +418,9 @@ import {
 import { platformAccentBarClass, platformBadgeLightClass, platformBadgeClass, platformTextClass, platformLabel } from '@/utils/platformColors'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
+import A9PaymentDialog from '@/components/shop/A9PaymentDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { useA9WalletAuth } from '@/composables/useA9WalletAuth'
 import { DEFAULT_PAYMENT_CURRENCY, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 import type { PaymentMethodOption } from '@/components/payment/PaymentMethodSelector.vue'
 import { buildPaymentErrorToastMessage, describePaymentScenarioError } from './paymentUx'
@@ -401,6 +462,11 @@ const selectedPlan = ref<SubscriptionPlan | null>(null)
 const previewImage = ref('')
 
 const paymentPhase = ref<'select' | 'paying'>('select')
+const a9Wallet = ref<A9WalletBinding | null>(null)
+const a9Dialog = reactive<{ open: boolean; invoice: A9PaymentView | null }>({ open: false, invoice: null })
+const a9Paid = ref(false)
+const a9PaidOrderType = ref<OrderType | ''>('')
+const { bindWallet: bindA9Wallet, busy: bindingA9 } = useA9WalletAuth()
 
 interface CreateOrderOptions {
   openid?: string
@@ -585,6 +651,8 @@ const tabs = computed(() => {
 const visibleMethods = computed(() => getVisibleMethods(checkout.value.methods))
 const enabledMethods = computed(() => Object.keys(visibleMethods.value))
 const validAmount = computed(() => amount.value ?? 0)
+const a9Info = computed(() => checkout.value.a9)
+const isA9Selected = computed(() => selectedMethod.value === 'a9')
 const balanceRechargeMultiplier = computed(() => {
   const multiplier = checkout.value.balance_recharge_multiplier
   return Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1
@@ -630,6 +698,18 @@ const globalMaxAmount = computed(() => {
 // Selected method's limits (for validation and error messages)
 const selectedLimit = computed(() => visibleMethods.value[selectedMethod.value])
 const selectedCurrency = computed(() => normalizePaymentCurrency(selectedLimit.value?.currency))
+function a9RawFromCNY(cnyAmount: number): number {
+  return computeA9RawFromCNY(
+    Math.round(cnyAmount * 100),
+    a9Info.value?.cny_per_a9,
+    a9Info.value?.round_increment_raw,
+  )
+}
+
+function formatA9FromCNY(cnyAmount: number): string {
+  const raw = a9RawFromCNY(cnyAmount)
+  return raw > 0 ? `${formatA9Raw(raw)} A9` : '— A9'
+}
 const localeCode = computed(() => {
   const raw = i18n.locale as unknown
   if (typeof raw === 'string') return raw
@@ -669,10 +749,16 @@ function subscriptionPaymentAmountForCurrency(value: number, currency: string): 
 }
 
 function formatSelectedPaymentAmount(value: number): string {
+  if (isA9Selected.value) return formatA9FromCNY(value)
   return formatPaymentAmount(value, selectedCurrency.value, localeCode.value)
 }
 
 function formatSelectedSubscriptionPaymentAmount(value: number): string {
+  if (isA9Selected.value) {
+    // Mirror the backend: subscription prices convert to canonical CNY at the
+    // configured USD→CNY rate, then convert CNY to A9 at the pricing anchor.
+    return formatA9FromCNY(subscriptionPaymentAmountForCurrency(value, DEFAULT_PAYMENT_CURRENCY))
+  }
   return formatSelectedPaymentAmount(subscriptionPaymentAmountForCurrency(value, selectedCurrency.value))
 }
 
@@ -688,7 +774,7 @@ const methodOptions = computed<PaymentMethodOption[]>(() =>
   })
 )
 
-const feeRate = computed(() => checkout.value?.recharge_fee_rate ?? 0)
+const feeRate = computed(() => isA9Selected.value ? 0 : (checkout.value?.recharge_fee_rate ?? 0))
 const feeAmount = computed(() =>
   feeRate.value > 0 && validAmount.value > 0
     ? Math.ceil(((validAmount.value * feeRate.value) / 100) * 100) / 100
@@ -719,6 +805,7 @@ const canSubmit = computed(() =>
   validAmount.value > 0
     && amountFitsMethod(validAmount.value, selectedMethod.value)
     && selectedLimit.value?.available !== false
+    && (!isA9Selected.value || (!!a9Info.value?.enabled && !!a9Wallet.value))
 )
 
 const subPaymentAmount = computed(() => {
@@ -762,6 +849,7 @@ const canSubmitSubscription = computed(() =>
   selectedPlan.value !== null
     && amountFitsMethod(subTotalAmount.value, selectedMethod.value)
     && selectedLimit.value?.available !== false
+    && (!isA9Selected.value || (!!a9Info.value?.enabled && !!a9Wallet.value))
 )
 
 // Auto-switch to first available method when current selection can't handle the amount
@@ -837,6 +925,62 @@ async function confirmSubscribe() {
   await createOrder(selectedPlan.value.price, 'subscription', selectedPlan.value.id)
 }
 
+function shortA9Wallet(value?: string): string {
+  if (!value) return '-'
+  return value.length > 20 ? `${value.slice(0, 8)}…${value.slice(-8)}` : value
+}
+
+async function loadA9Wallet() {
+  try {
+    const res = (await a9API.wallet()).data
+    a9Wallet.value = res.bound ? (res.wallet || null) : null
+  } catch {
+    a9Wallet.value = null
+  }
+}
+
+async function connectA9Wallet() {
+  if (bindingA9.value) return
+  errorMessage.value = ''
+  try {
+    a9Wallet.value = await bindA9Wallet()
+    appStore.showSuccess('TON 钱包已绑定，可继续使用 A9 支付')
+  } catch (error: any) {
+    errorMessage.value = error?.message || '连接并绑定 TON 钱包失败，请重试'
+    appStore.showError(errorMessage.value)
+  }
+}
+
+function handleA9Paid(invoice: A9PaymentView) {
+  a9Paid.value = true
+  a9Dialog.invoice = invoice
+  if (invoice.order_type) a9PaidOrderType.value = invoice.order_type
+  appStore.showSuccess('A9 支付已确认，权益正在到账')
+  void authStore.refreshUser()
+  void subscriptionStore.fetchActiveSubscriptions(true).catch(() => {})
+}
+
+function closeA9Dialog() {
+  const wasPaid = a9Paid.value
+  const orderType = a9PaidOrderType.value
+  a9Dialog.open = false
+  if (!wasPaid) return
+  a9Dialog.invoice = null
+  a9Paid.value = false
+  a9PaidOrderType.value = ''
+  selectedPlan.value = null
+  amount.value = null
+  errorMessage.value = ''
+  errorHintMessage.value = ''
+  if (orderType === 'subscription') {
+    void router.push('/subscriptions')
+  }
+}
+
+function reopenA9Dialog() {
+  if (a9Dialog.invoice && a9Info.value?.enabled) a9Dialog.open = true
+}
+
 async function createOrder(orderAmount: number, orderType: OrderType, planId?: number, options: CreateOrderOptions = {}) {
   submitting.value = true
   errorMessage.value = ''
@@ -861,6 +1005,22 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
 
     const result = await paymentStore.createOrder(payload) as CreateOrderResult & { resume_token?: string }
+    if (requestType === 'a9' || selectedMethod.value === 'a9') {
+      const invoice = result.a9_payment
+      if (!invoice) {
+        errorMessage.value = 'A9 支付发票未返回，请重试'
+        return
+      }
+      if (!a9Wallet.value) {
+        errorMessage.value = '请先连接并绑定 TON 钱包后再使用 A9 支付'
+        return
+      }
+      a9Paid.value = false
+      a9PaidOrderType.value = orderType
+      a9Dialog.invoice = invoice
+      a9Dialog.open = true
+      return
+    }
     const openWindow = (url: string) => {
       const win = window.open(url, 'paymentPopup', getPaymentPopupFeatures())
       if (!win || win.closed) {
@@ -1171,6 +1331,9 @@ onMounted(async () => {
   try {
     const res = await paymentAPI.getCheckoutInfo()
     checkout.value = res.data
+    if (res.data.a9?.enabled) {
+      void loadA9Wallet()
+    }
     if (enabledMethods.value.length) {
       const order: readonly string[] = METHOD_ORDER
       const sorted = [...enabledMethods.value].sort((a, b) => {

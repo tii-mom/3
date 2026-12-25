@@ -1,5 +1,36 @@
 # A9 代币支付与钱包登录接入说明
 
+> **2026-12-25 更新｜全站统一 A9 支付（分支 `feat/a9-universal-payments`，尚未合并/部署，迁移 `219` 尚未上生产）**
+>
+> 在原有“登录后在 `/shop` 使用 A9”的基线上，本轮把 A9 接入所有实际交易类型：
+>
+> - **官网首页**：商品卡显示 A9 定价；下单抽屉显示“A9 代币（TON）支付”入口。登录用户点击后带当前商品进入 `/shop?product=<id>&method=a9&buy=1` 并自动打开已选 A9 的确认抽屉；访客先跳转登录并保留目标地址。连接/绑定 TON 钱包仍在下单确认和应用内完成。
+> - **登录商城 `/shop`**：保留原有 A9 购买全流程。
+> - **充值 / 订阅页 `/purchase`（余额充值 + 订阅套餐）**：`/payment/checkout-info` 在 A9 已配置且后台启用时附带 `a9` 配置并把 `a9` 加入可见支付方式。充值金额与订阅套餐以人民币口径折算 A9（订阅沿用可选 USD→CNY 汇率，A9 不收法币通道手续费），A9 数量由后端按后台 `1 A9 = ? CNY` 定价锚与取整增量权威计算；前端仅有等价的展示换算。
+> - A9 属于**登录账号 + 已绑定 TON 钱包**的支付方式；页面未绑定钱包时只显示“连接并绑定 TON 钱包”，不会创建发票。访客在首页只能看到入口，需先登录。
+> - **我的订单**：统一支付订单列表显示“A9 代币（TON）”和“继续 A9 支付”；A9 待支付单不提供取消按钮（接口也会拒绝取消），可从订单继续打开 A9 签名对话框。`GET /api/v1/payment/orders/:id/a9-payment` 返回归属当前用户的发票。
+> - **后台统一订单**：A9 支付单与其他支付单一同进入 `payment_orders`/订单管理，支付方式筛选项与列表标签已支持 `a9`。
+
+## 2026-12-25 全站统一 A9 支付实现
+
+### 数据与状态机
+
+- 新迁移 `backend/migrations/219_a9_universal_payment_invoices.sql`：`a9_payments.shop_order_id` 改为可空；新增 `payment_order_id`（唯一、指向 `payment_orders`）与 `order_type`（`shop` / `balance` / `subscription`）。CHECK 约束保证商城发票只挂商城订单、充值和订阅发票只挂统一支付订单；历史行全部自动保持 `shop` 且满足约束。验证记录见本文件第 7 节。
+- 统一支付订单（余额充值、订阅）在 `payment_orders` 中 `payment_type='a9'`，`a9_payments.payment_order_id` 关联发票；`pay_amount` 存人民币参考应付额，实际扣付 A9 数量以 `a9_payments.amount_a9_raw` 为准。`payment_orders` 的既有余额/订阅交付、状态、幂等逻辑原样复用。
+- `CompleteA9Payment` 只在发票满足 `status='paid'`、`verification_version>=2`、金额>0、`tx_hash` 与参数一致且关联订单/类型一致时，才把 `payment_orders` 从 `PENDING`/`EXPIRED` 原子更新为 `PAID`，并调用既有 `executeFulfillment`；同时写 `ORDER_PAID`（过期恢复另有 `ORDER_RECOVERED`）审计与 `provider_snapshot` A9 证据。交付失败时订单已 `PAID`，A9 后台协程会在 15 秒冷却后重试补齐，不会二次扣款。
+- 后台仍复用同一个严格 finality 核验和 24 小时宽限窗口；过期后迟到的已验证 A9 转账仍可恢复为已支付，但统一订单到期前不可由用户/管理员取消（`A9_PAYMENT_NOT_CANCELLABLE`）。到期任务可将其标为 `EXPIRED`，A9 发票在宽限期内仍可由核验恢复。
+- `GET /api/v1/payment/checkout-info` 新增 `a9` 配置块；`POST /api/v1/payment/orders` 支持 `payment_type=a9` 且仅允许 `order_type=balance|subscription`（商城继续走 `/shop` 及 `ShopView`）。既有 `/api/v1/shop/a9-payments/:id/{prepare,verify}` 可服务统一发票；新增 `GET /api/v1/payment/orders/:id/a9-payment` 用于恢复待支付发票。
+- A9 支付单不产生 CNY 返点、不能用人民币返点抵扣；A9 退款仍为人工对账，未新增自动退 A9 流程。
+
+### 2026-12-25 本机验证（隔离 Docker Postgres/Redis，无真实资金）
+
+- 全新库实际应用 217、218、**219** 迁移；`\d a9_payments` 确认 `shop_order_id` 可空、`payment_order_id`/`order_type` 存在，两个 CHECK 约束存在，错误目标形态插入被 `a9_payments_target_shape` 拒绝。
+- 隔离库（管理员账号临时绑定测试钱包）通过真实 HTTP 调用：`checkout-info` 返回 `a9.enabled=true`、`a9` 方法与订阅套餐；`POST /payment/orders` 创建余额充值单 100 元 -> 发票 `100.000000000 A9`（raw `1,000,000,000,000`）和订阅单 399 元 -> 发票 `3,990 A9`（raw `3,990,000,000,000`），`order_type`/`payment_order_id`/memo 正确。
+- 在隔离库把两张发票设为严格证明已通过状态后经正常 `/shop/a9-payments/:id/verify` 触发补齐：两张 `payment_orders` 状态 `COMPLETED`，余额从 0 增至 `100.00000000`，`user_subscriptions` 新增 1 条 30 天订阅；重复 verify 后余额仍为 100、订阅仍为 1，审计含 `ORDER_PAID`/`RECHARGE_SUCCESS`/`SUBSCRIPTION_ASSIGNED`/`SUBSCRIPTION_SUCCESS`。本地 429 仅由重复浏览器测试遗留待支付单触发既有 `TOO_MANY_PENDING`，清理测试待支付单后通过；这是本地测试数据卫生，不是代码缺陷。
+- A9 待支付统一订单取消接口返回 400 `A9 on-chain payments cannot be cancelled; wait for expiry`。
+- 构建产物 + 本地后端 + 无头 Chromium（1440 桌面与 390 手机，无真实签名/资金）：充值页显示 A9 方式、绑定钱包和 A9 金额，点击“确认支付 100 A9”打开“余额充值单”A9 对话框；订阅页套餐标价 `3,990 A9`，确认打开“订阅单”对话框；关闭后“稍后支付”卡片保留；“我的订单”出现“继续 A9 支付”并可重新打开发票；首页商品卡显示 `1,200 A9`，下单抽屉显示 A9 入口，登录用户点击进入已预选 A9 的商城下单抽屉，访客点击跳转 `/login?redirect=/shop?...`（手机 390 无横向溢出）。截图与机器记录保存在工作区 `a9-universal-payments-preview/`。
+- 自动化：前端全量 Vitest（含新增 A9 换算/OrderSheet 测试）、ESLint、typecheck、Vite 构建与 SEO 检查通过；后端 `internal/service`、`internal/handler`、`internal/payment/...` 测试与编译通过。**未进行真实 TON 签名/真实 A9 支付，未合并、未部署生产。**
+
 本文记录 3API 对桌面 A9 项目的复用边界、本机实现和上线前仍需完成的事项。本文与代码仅完成本机开发/验证，没有推送、部署、修改生产数据库或发起真实链上支付。
 
 ## 1. 对 A9 项目的复用调研
@@ -52,7 +83,7 @@
 
 `deploy/docker-compose.local.yml`、`docker-compose.yml`、`docker-compose.standalone.yml` 的 `sub2api.environment` 已写入上述 A9 变量透传，`deploy/.env.example` 与 `.env.production.example` 增加了无密钥占位项。只把 Key 写进 `.env` 不够，必须同时有 compose 透传。
 
-运行数据库迁移 `backend/migrations/217_a9_wallet_token_payment.sql` 和 `218_a9_strict_finality_evidence.sql`。迁移幂等，只新增列/表，不回填或改写历史订单；218 为严格证明增加 `verification_version`、`recipient_tx_hash`、`message_hash`、`trace_id`、`mc_block_seqno` 和唯一索引。历史已付款订单保留 `verification_version=0`，不会被伪标为已通过严格核验。
+运行数据库迁移 `backend/migrations/217_a9_wallet_token_payment.sql`、`218_a9_strict_finality_evidence.sql` 与 **219_a9_universal_payment_invoices.sql**（2026-12-25 新增；尚未上生产）。迁移幂等，只新增列/表/约束，不回填或改写历史订单；218 为严格证明增加 `verification_version`、`recipient_tx_hash`、`message_hash`、`trace_id`、`mc_block_seqno` 和唯一索引；219 将发票目标扩展到统一余额/订阅支付单。历史已付款订单保留 `verification_version=0`，不会被伪标为已通过严格核验。
 
 ## 4. API 摘要
 
@@ -66,6 +97,9 @@
 - `GET /api/v1/shop/a9-payments/:id`
 - `POST /api/v1/shop/a9-payments/:id/prepare`
 - `POST /api/v1/shop/a9-payments/:id/verify`
+- `GET /api/v1/payment/orders/:id/a9-payment`（2026-12-25 新增，恢复当前用户统一订单的 A9 发票）
+- `POST /api/v1/payment/orders` 支持 `payment_type=a9`（仅 `balance`/`subscription`，2026-12-25 新增）
+- `GET /api/v1/payment/checkout-info` 的 `a9` 配置块与 `a9` 方法（2026-12-25 新增）
 
 ## 5. 验证结果（2026-12-24，本机隔离环境）
 
@@ -80,7 +114,7 @@
 
 预览截图保存在工作区 `/Users/yu1/Desktop/3api/a9-preview/`，不在本源码仓库内。
 
-## 6. 上线前仍必须完成
+## 6. 2026-12-24 基线验收与当时上线前事项（历史记录）
 
 1. 推送/部署前按项目发布规范备份生产库、在隔离环境复核 217/218 迁移；本次没有执行提交、推送或部署。
 2. 把已在 Mac 受限文件保存的 Key 注入服务器 `/opt/sub2api-deploy/.env` 的 `A9_TONCENTER_API_KEY`（不要写进 Git/聊天/文档），确认部署 compose 含有本仓库新增透传，确认 `/api/v1/a9/tonconnect-manifest` 从公网 HTTPS 可达且 `A9_DAPP_ORIGIN` 与正式站点 origin 完全一致。

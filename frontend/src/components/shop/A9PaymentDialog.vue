@@ -44,6 +44,18 @@ const needsBinding = computed(() =>
     boundWallet.value.wallet_raw.toLowerCase() !== current.value.payer_wallet_raw.toLowerCase()
   )
 )
+const orderTypeLabel = computed(() => {
+  switch (current.value?.order_type) {
+    case 'balance': return '余额充值单'
+    case 'subscription': return '订阅单'
+    default: return '商城订单'
+  }
+})
+const paidMessage = computed(() =>
+  current.value?.order_type === 'shop' || !current.value?.order_type
+    ? '链上已确认收到 A9，订单已进入交付流程。'
+    : '链上已确认收到 A9，权益正在入账。'
+)
 
 function formatTime(value?: string): string {
   if (!value) return '-'
@@ -179,7 +191,7 @@ onBeforeUnmount(stopPolling)
           <strong class="text-2xl tabular-nums text-gray-950 dark:text-white">{{ formatA9Raw(current.amount_a9_raw) }} A9</strong>
         </div>
         <div class="mt-3 space-y-1.5 text-xs text-gray-500 dark:text-gray-400">
-          <div class="flex justify-between gap-3"><span>商城订单</span><span class="font-mono">{{ current.order_no }}</span></div>
+          <div class="flex justify-between gap-3"><span>{{ orderTypeLabel }}</span><span class="font-mono">{{ current.order_no }}</span></div>
           <div class="flex justify-between gap-3"><span>付款钱包</span><span class="font-mono" :title="current.payer_wallet">{{ shortAddress(current.payer_wallet) }}</span></div>
           <div class="flex justify-between gap-3"><span>收款钱包</span><span class="font-mono" :title="current.merchant_wallet">{{ shortAddress(current.merchant_wallet) }}</span></div>
           <div class="flex justify-between gap-3"><span>链上备注</span><span class="font-mono">{{ current.payment_memo }}</span></div>
@@ -188,14 +200,14 @@ onBeforeUnmount(stopPolling)
       </div>
 
       <div v-if="isPaid" class="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200" role="status">
-        链上已确认收到 A9，订单已进入交付流程。
+        {{ paidMessage }}
         <a v-if="current.tx_hash" class="mt-1 block break-all font-mono text-xs font-normal" target="_blank" rel="noopener noreferrer" :href="`https://tonviewer.com/transaction/${current.tx_hash}`">{{ current.tx_hash }}</a>
       </div>
       <div v-else-if="current.status === 'review'" class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200" role="alert">
         已检测到这笔订单的转账，但金额或时间不符合自动入账条件，已转人工核对。请勿重复支付，并联系客服处理。
       </div>
       <div v-else-if="isExpired" class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200" role="alert">
-        支付窗口已过期，请返回商城重新下单。若你已付款，可点击下方「我已支付，重新核验」并联系客服。
+        支付窗口已过期，请返回重新下单。若你已付款，可点击下方「我已支付，重新核验」并联系客服。
       </div>
       <div v-else class="rounded-2xl border border-primary-200 bg-primary-50 px-4 py-3 text-xs leading-5 text-primary-800 dark:border-primary-500/20 dark:bg-primary-500/10 dark:text-primary-200">
         支付通过 TON 钱包签名完成：请在钱包内核对收款地址、A9 数量与备注后确认。3API 不会索取助记词或私钥；链上确认后订单会自动进入交付。

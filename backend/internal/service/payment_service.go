@@ -110,6 +110,8 @@ type CreateOrderResponse struct {
 	ExpiresAt    time.Time                       `json:"expires_at"`
 	PaymentMode  string                          `json:"payment_mode,omitempty"`
 	ResumeToken  string                          `json:"resume_token,omitempty"`
+	OrderType    string                          `json:"order_type,omitempty"`
+	A9Payment    *A9PaymentView                  `json:"a9_payment,omitempty"`
 }
 
 type OrderListParams struct {

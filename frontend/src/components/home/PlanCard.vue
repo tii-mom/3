@@ -12,7 +12,7 @@ const props = defineProps<{
   active?: boolean
   /** 登录后展示推广奖励 */
   showCommission?: boolean
-  /** A9 pricing is currently purchasable only in the authenticated /shop flow. */
+  /** Show converted A9 pricing when the product has A9 available. */
   showA9Price?: boolean
   affCode?: string
 }>()
