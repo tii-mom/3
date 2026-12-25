@@ -367,6 +367,11 @@ export default {
     invitationCodeValidating: 'Validating invitation code...',
     invitationCodeInvalidCannotRegister: 'Invalid invitation code. Please check and try again',
     oauthOrContinue: 'or continue with others',
+    a9WalletDivider: 'or continue with a TON wallet',
+    a9WalletLogin: 'Sign in with TON Wallet',
+    a9WalletWaiting: 'Waiting for wallet confirmation...',
+    a9WalletNote: 'Only wallet ownership is verified. No transfer or payment is made.',
+    a9WalletLoginSuccess: 'Signed in with TON Wallet',
     linuxdo: {
       signIn: 'Continue with Linux.do',
       orContinue: 'or continue with email',

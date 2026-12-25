@@ -164,3 +164,67 @@ func (h *ShopHandler) ClaimOrder(c *gin.Context) {
 	}
 	response.Success(c, gin.H{"claimed": true})
 }
+
+func parseShopA9PaymentID(c *gin.Context) (int64, bool) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "invalid A9 payment id")
+		return 0, false
+	}
+	return id, true
+}
+
+// GetA9Payment returns the current state of an A9 invoice owned by the caller.
+func (h *ShopHandler) GetA9Payment(c *gin.Context) {
+	subject, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	id, ok := parseShopA9PaymentID(c)
+	if !ok {
+		return
+	}
+	item, err := h.shopService.GetA9Payment(c.Request.Context(), subject.UserID, id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, item)
+}
+
+// PrepareA9Payment returns a locked TON Connect transaction for the bound wallet.
+func (h *ShopHandler) PrepareA9Payment(c *gin.Context) {
+	subject, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	id, ok := parseShopA9PaymentID(c)
+	if !ok {
+		return
+	}
+	item, err := h.shopService.PrepareA9Payment(c.Request.Context(), subject.UserID, id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, item)
+}
+
+// VerifyA9Payment checks finalized on-chain Jetton transfers. The client never
+// supplies a transaction hash as payment proof.
+func (h *ShopHandler) VerifyA9Payment(c *gin.Context) {
+	subject, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	id, ok := parseShopA9PaymentID(c)
+	if !ok {
+		return
+	}
+	item, err := h.shopService.VerifyA9Payment(c.Request.Context(), subject.UserID, id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, item)
+}

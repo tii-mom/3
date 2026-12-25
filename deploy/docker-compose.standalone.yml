@@ -41,6 +41,20 @@ services:
       - RUN_MODE=${RUN_MODE:-standard}
 
       # =======================================================================
+      # A9 (TON Jetton) payments and wallet login
+      # Set A9_TONCENTER_API_KEY in .env on the server. Never commit a real key.
+      # =======================================================================
+      - A9_NETWORK=${A9_NETWORK:-mainnet}
+      - A9_MERCHANT_WALLET=${A9_MERCHANT_WALLET:-UQB_81MFQAMc5JpPbVeqilZCXeee9eVPeTopRU0R_unk9tRu}
+      - A9_DAPP_ORIGIN=${A9_DAPP_ORIGIN:-https://3api.shop}
+      - A9_JETTON_MASTER_ADDRESS=${A9_JETTON_MASTER_ADDRESS:-}
+      - A9_TONCENTER_API_URL=${A9_TONCENTER_API_URL:-https://toncenter.com/api/v3}
+      - A9_TONCENTER_V2_API_URL=${A9_TONCENTER_V2_API_URL:-https://toncenter.com/api/v2}
+      - A9_TONCENTER_API_KEY=${A9_TONCENTER_API_KEY:-}
+      - A9_PAYMENT_ENABLED=${A9_PAYMENT_ENABLED:-true}
+      - A9_PAYMENT_TTL_MINUTES=${A9_PAYMENT_TTL_MINUTES:-30}
+
+      # =======================================================================
       # Database Configuration (PostgreSQL) - Required
       # =======================================================================
       - DATABASE_HOST=${DATABASE_HOST:?DATABASE_HOST is required}

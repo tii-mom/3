@@ -93,6 +93,12 @@ async function copyUrl() {
   align-items: flex-start;
 }
 
+/* Long credential URL + copy button must wrap inside the card on narrow screens. */
+.guide__steps li > div {
+  flex: 1;
+  min-width: 0;
+}
+
 .guide__index {
   flex-shrink: 0;
   width: 22px;
@@ -126,6 +132,8 @@ async function copyUrl() {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   margin-top: 8px;
   padding: 8px 10px;
   border-radius: 8px;
@@ -135,6 +143,7 @@ async function copyUrl() {
 
 .guide__url code {
   flex: 1;
+  min-width: 0;
   overflow-x: auto;
   font-size: 12px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

@@ -199,7 +199,7 @@ function renderStructuredData(page: SeoPageWithCatalog | null): string {
     name: '3API',
     url: siteUrl,
     logo: OG_IMAGE,
-    description: '3API 提供 ChatGPT Plus / Pro 官方直充、独享成品号与租号服务，支付宝支付，支付后提交 Session 即可到账，全程人工质保。',
+    description: '3API 提供 AI API 网关，一个 API Key 统一接入主流模型，支持 OpenAI / Claude 兼容客户端；同时提供 ChatGPT Plus / Pro 会员代充、成品号与租号服务，支付宝支付，人工质保。',
   }
   const website = {
     '@context': 'https://schema.org',
@@ -248,7 +248,7 @@ const OG_IMAGE = new URL('/og-home.png', siteUrl).toString()
 
 function withSeoMetadata(html: string, page: SeoPageWithCatalog | null): string {
   // 首页（page 为 null）不再用硬编码默认值覆盖 meta：title / description / canonical
-  // 以 index.html 源文件为准（跟随销售业务），改源文件即生效，避免「改了不生效」。
+  // 以 index.html 源文件为准（API 接入 + 会员商城双线），改源文件即生效。
   // 专题落地页（page 非空）仍由 seo-pages.json 提供独立 meta。
   const title = page?.title
   const description = page?.description

@@ -23,6 +23,7 @@ type shopProductRequest struct {
 	ProductType           string   `json:"product_type"`
 	PriceCNYMinor         int64    `json:"price_cny_minor"`
 	OriginalPriceCNYMinor int64    `json:"original_price_cny_minor"`
+	PriceA9OverrideRaw    *int64   `json:"price_a9_override_raw"`
 	GrantUSDAmount        string   `json:"grant_usd_amount"`
 	StockQuantity         *int64   `json:"stock_quantity"`
 	CommissionBPS         int      `json:"commission_bps"`
@@ -145,6 +146,30 @@ func (h *ShopHandler) UpdateBanner(c *gin.Context) {
 	response.Success(c, item)
 }
 
+func (h *ShopHandler) GetA9PaymentSettings(c *gin.Context) {
+	settings, err := h.shopService.GetA9PaymentSettings(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, settings)
+}
+
+func (h *ShopHandler) UpdateA9PaymentSettings(c *gin.Context) {
+	var req service.UpdateA9PaymentSettingsInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	adminID := getAdminIDFromContext(c)
+	settings, err := h.shopService.UpdateA9PaymentSettings(c.Request.Context(), adminID, req)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, settings)
+}
+
 func (h *ShopHandler) DeleteBanner(c *gin.Context) {
 	id, ok := parseAdminShopIDParam(c)
 	if !ok {
@@ -201,6 +226,7 @@ func (r shopProductRequest) toServiceInput() service.UpsertShopProductInput {
 		ProductType:           r.ProductType,
 		PriceCNYMinor:         r.PriceCNYMinor,
 		OriginalPriceCNYMinor: r.OriginalPriceCNYMinor,
+		PriceA9OverrideRaw:    r.PriceA9OverrideRaw,
 		GrantUSDAmount:        r.GrantUSDAmount,
 		StockQuantity:         r.StockQuantity,
 		CommissionBPS:         r.CommissionBPS,

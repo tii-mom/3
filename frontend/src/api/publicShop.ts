@@ -25,6 +25,9 @@ export interface PublicProduct {
   product_type: string
   price_cny_minor: number
   original_price_cny_minor: number
+  price_a9_raw?: number
+  price_a9_source?: string
+  price_a9_available?: boolean
   stock_quantity?: number | null
   sold_count: number
   commission_bps?: number

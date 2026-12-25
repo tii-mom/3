@@ -3,6 +3,7 @@ import { buildApiUrl } from './url'
 import type { BasePaginationResponse } from '@/types'
 import type { CreateOrderResult } from '@/types/payment'
 import { SHOP_CATEGORIES, type ShopCategory } from '@/constants/shop'
+import type { A9PaymentView } from './a9'
 
 export type ShopProductType = 'virtual' | 'platform_usd_balance'
 export type ShopProductStatus = 'draft' | 'published' | 'archived'
@@ -22,6 +23,11 @@ export interface ShopProduct {
   product_type: ShopProductType
   price_cny_minor: number
   original_price_cny_minor: number
+  /** Effective A9 price in atomic units (9 decimals). */
+  price_a9_raw?: number
+  price_a9_source?: 'auto' | 'override' | 'unavailable' | string
+  price_a9_available?: boolean
+  price_a9_override_raw?: number
   grant_usd_amount: string
   stock_quantity?: number | null
   sold_count: number
@@ -80,6 +86,7 @@ export interface ShopOrder {
   delivery_hint?: string
   delivery_submitted_at?: string
   rental_duration?: string
+  a9_payment?: A9PaymentView
   created_at: string
   paid_at?: string
   fulfilled_at?: string
@@ -97,6 +104,8 @@ export interface CreateShopOrderResult {
   payable_cny_minor: number
   /** 为 true 时订单已直接进入交付，前端不要再拉起支付渠道 */
   fully_paid_by_wallet: boolean
+  /** Present when payment_type is A9; the legacy fiat payment field is absent. */
+  a9_payment?: A9PaymentView
 }
 
 /**
@@ -140,6 +149,7 @@ export interface ShopProductPayload {
   product_type: ShopProductType
   price_cny_minor: number
   original_price_cny_minor?: number
+  price_a9_override_raw?: number | null
   grant_usd_amount?: string
   stock_quantity?: number | null
   commission_bps?: number
@@ -216,6 +226,12 @@ export const shopAPI = {
 }
 
 export const adminShopAPI = {
+  getA9PaymentSettings() {
+    return apiClient.get<A9PaymentSettings>('/admin/shop/a9-settings')
+  },
+  updateA9PaymentSettings(data: UpdateA9PaymentSettingsPayload) {
+    return apiClient.put<A9PaymentSettings>('/admin/shop/a9-settings', data)
+  },
   listCategories() {
     return apiClient.get<AdminShopCategory[]>('/admin/shop/categories')
   },
@@ -273,4 +289,24 @@ export const adminShopAPI = {
       headers: { 'Content-Type': 'multipart/form-data' }
     })
   }
+}
+
+export interface A9PaymentSettings {
+  enabled: boolean
+  effective_enabled: boolean
+  cny_per_a9: string
+  round_increment_raw: number
+  round_increment_a9: string
+  network: string
+  chain_id: string
+  jetton_master: string
+  merchant_wallet: string
+  payment_ready: boolean
+  config_error?: string
+}
+
+export interface UpdateA9PaymentSettingsPayload {
+  enabled: boolean
+  cny_per_a9: string
+  round_increment_raw: number
 }

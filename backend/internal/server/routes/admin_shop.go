@@ -79,6 +79,9 @@ func RegisterAdminShopRoutes(
 		adminGroup.PUT("/products/:id", shopHandler.UpdateProduct)
 		adminGroup.DELETE("/products/:id", shopHandler.DeleteProduct)
 
+		adminGroup.GET("/a9-settings", shopHandler.GetA9PaymentSettings)
+		adminGroup.PUT("/a9-settings", shopHandler.UpdateA9PaymentSettings)
+
 		adminGroup.GET("/banners", shopHandler.ListBanners)
 		adminGroup.POST("/banners", shopHandler.CreateBanner)
 		adminGroup.PUT("/banners/:id", shopHandler.UpdateBanner)

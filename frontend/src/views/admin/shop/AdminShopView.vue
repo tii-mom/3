@@ -20,6 +20,38 @@
       </div>
     </section>
 
+    <section v-if="tab === 'products'" class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-dark-700 dark:bg-dark-900" data-testid="a9-payment-settings">
+      <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-gray-950 dark:text-white">A9 代币支付设置</h2>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            商品 A9 价格 = 人民币售价 ÷ 每枚 A9 人民币锚定价，向上取整；单品填写「A9 专属价」时优先使用专属价。修改只影响之后创建的订单。
+          </p>
+          <p v-if="a9Settings" class="mt-2 break-all text-xs text-gray-500 dark:text-gray-400">
+            网络 {{ a9Settings.network }}（{{ a9Settings.chain_id }}） · Jetton Master {{ a9Settings.jetton_master }} · 收款钱包 {{ a9Settings.merchant_wallet }}
+          </p>
+          <p v-if="a9Settings?.config_error" class="mt-2 text-xs font-semibold text-red-600 dark:text-red-300">配置错误：{{ a9Settings.config_error }}</p>
+          <p v-else-if="a9Settings && !a9Settings.payment_ready" class="mt-2 text-xs font-semibold text-amber-600 dark:text-amber-300">当前环境未就绪：配置收款钱包/网络后才会开放 A9 支付。价格仍可预先设置。</p>
+        </div>
+        <form class="grid shrink-0 gap-3 sm:grid-cols-[auto_10rem_10rem_auto] sm:items-end" @submit.prevent="saveA9Settings">
+          <label class="flex cursor-pointer items-center gap-2 pb-2.5 text-sm font-semibold text-gray-700 dark:text-gray-200">
+            <input v-model="a9SettingsForm.enabled" type="checkbox" class="h-4 w-4 rounded border-gray-300"> 开启
+          </label>
+          <label class="shop-field">
+            <span>1 A9 = ? 元人民币</span>
+            <input v-model.trim="a9SettingsForm.cny_per_a9" type="text" inputmode="decimal" class="input-field w-full" placeholder="0.10" required>
+          </label>
+          <label class="shop-field">
+            <span>价格向上取整到（A9）</span>
+            <input v-model.trim="a9SettingsForm.round_increment_a9" type="text" inputmode="decimal" class="input-field w-full" placeholder="0.01" required>
+          </label>
+          <button type="submit" class="btn-primary h-11 justify-center rounded-lg px-4 text-sm" :disabled="savingA9Settings">
+            {{ savingA9Settings ? '保存中...' : '保存设置' }}
+          </button>
+        </form>
+      </div>
+    </section>
+
     <section v-if="tab === 'products'" class="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-900">
       <div class="hidden overflow-x-auto lg:block">
         <table class="min-w-full divide-y divide-gray-100 text-sm dark:divide-dark-700">
@@ -48,7 +80,12 @@
                   </div>
                 </div>
               </td>
-              <td class="px-5 py-4 font-semibold">¥{{ money(product.price_cny_minor) }}</td>
+              <td class="px-5 py-4 font-semibold">
+                <div>¥{{ money(product.price_cny_minor) }}</div>
+                <div v-if="(product.price_a9_raw || 0) > 0" class="mt-0.5 text-xs font-semibold text-primary-600 dark:text-primary-300">
+                  {{ formatA9Raw(product.price_a9_raw) }} A9<template v-if="product.price_a9_source === 'override'"> · 专属价</template>
+                </div>
+              </td>
               <td class="px-5 py-4">{{ typeLabel(product.product_type) }}</td>
               <td class="px-5 py-4">{{ (product.commission_bps / 100).toFixed(0) }}%</td>
               <td class="px-5 py-4"><span :class="statusClass(product.status)" class="rounded-full px-2.5 py-1 text-xs font-semibold">{{ statusLabel(product.status) }}</span></td>
@@ -78,6 +115,7 @@
               </div>
               <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
                 <span class="text-sm font-semibold text-gray-950 tabular-nums dark:text-white">¥{{ money(product.price_cny_minor) }}</span>
+                <span v-if="(product.price_a9_raw || 0) > 0" class="font-semibold text-primary-600 dark:text-primary-300">{{ formatA9Raw(product.price_a9_raw) }} A9</span>
                 <span>{{ typeLabel(product.product_type) }}</span>
                 <span>佣金 {{ (product.commission_bps / 100).toFixed(0) }}%</span>
               </div>
@@ -234,6 +272,9 @@
               </td>
               <td class="px-5 py-4">
                 <div class="font-semibold">¥{{ money(order.snapshot_price_cny_minor) }}</div>
+                <div v-if="order.a9_payment" class="mt-0.5 text-xs font-semibold text-primary-600 dark:text-primary-300">
+                  A9 {{ formatA9Raw(order.a9_payment.amount_a9_raw) }} · {{ a9StatusLabel(order.a9_payment.status) }}
+                </div>
                 <div v-if="order.wallet_applied_cny_minor > 0" class="mt-0.5 text-xs text-orange-600 dark:text-orange-300">
                   返点抵扣 ¥{{ money(order.wallet_applied_cny_minor) }} · 实付 ¥{{ money(order.payable_cny_minor) }}
                 </div>
@@ -325,6 +366,10 @@
               <label class="shop-field">
                 <span>划线原价（元）</span>
                 <input v-model.number="productOriginalPrice" type="number" min="0" step="0.01" class="input-field w-full" placeholder="可不填">
+              </label>
+              <label class="shop-field sm:col-span-2">
+                <span>A9 专属价（留空则按统一汇率自动换算）</span>
+                <input v-model="productA9Override" type="number" min="0" step="0.000000001" class="input-field w-full" placeholder="例如 1500（单位 A9）；留空使用自动价格" data-testid="product-a9-override">
               </label>
               <label class="shop-field">
                 <span>推广佣金（%）</span>
@@ -574,11 +619,13 @@ import {
   type AdminShopCategory,
   type ShopAssetPurpose,
   type ShopBanner,
+  type A9PaymentSettings,
   type ShopCategoryPayload,
   type ShopOrder,
   type ShopProduct,
   type ShopProductPayload
 } from '@/api/shop'
+import { formatA9Raw } from '@/api/a9'
 import { SHOP_CATEGORIES } from '@/constants/shop'
 import { resizeImageForUpload } from '@/utils/imageResize'
 import { useAppStore } from '@/stores'
@@ -621,6 +668,14 @@ const RAW_IMAGE_MAX_BYTES = 12 * 1024 * 1024
 
 const productDialog = reactive({ open: false, id: 0 })
 const bannerDialog = reactive({ open: false, id: 0 })
+const productA9Override = ref<number | null>(null)
+const a9Settings = ref<A9PaymentSettings | null>(null)
+const a9SettingsForm = reactive({
+  enabled: true,
+  cny_per_a9: '0.10',
+  round_increment_a9: '0.01',
+})
+const savingA9Settings = ref(false)
 // gallery 显式声明为非可选，模板里可以直接按下标读写，无需到处判空
 const productForm = reactive<ShopProductPayload & { gallery: string[] }>({
   name: '',
@@ -856,6 +911,7 @@ function removeGalleryItem(index: number) {
 function openProductDialog(product?: ShopProduct) {
   productDialog.open = true
   productDialog.id = product?.id || 0
+  productA9Override.value = product?.price_a9_override_raw ? product.price_a9_override_raw / 1_000_000_000 : null
   Object.assign(productForm, product ? {
     name: product.name,
     description: product.description,
@@ -899,10 +955,12 @@ function openProductDialog(product?: ShopProduct) {
 
 async function saveProduct() {
   try {
+    const overrideA9 = Number(productA9Override.value)
     const payload: ShopProductPayload = {
       ...productForm,
       product_type: 'virtual',
       grant_usd_amount: '0',
+      price_a9_override_raw: Number.isFinite(overrideA9) && overrideA9 > 0 ? Math.round(overrideA9 * 1_000_000_000) : null,
       // 去掉用户没填完的空输入框，避免把空串存进图廊
       gallery: (productForm.gallery || []).map((url) => url.trim()).filter(Boolean),
     }
@@ -913,6 +971,53 @@ async function saveProduct() {
     await loadProducts()
   } catch (error: any) {
     appStore.showToast('error', error?.message || '保存商品失败', 3000)
+  }
+}
+
+function a9StatusLabel(status?: string): string {
+  const labels: Record<string, string> = {
+    pending: '等待 A9 支付', paid: 'A9 已支付', expired: 'A9 支付已过期',
+    review: '待人工核对', cancelled: '已取消',
+  }
+  return labels[status || ''] || status || ''
+}
+
+async function loadA9Settings() {
+  try {
+    const res = await adminShopAPI.getA9PaymentSettings()
+    a9Settings.value = res.data
+    a9SettingsForm.enabled = res.data.enabled
+    a9SettingsForm.cny_per_a9 = res.data.cny_per_a9
+    a9SettingsForm.round_increment_a9 = res.data.round_increment_a9
+  } catch (error: any) {
+    appStore.showToast('error', error?.message || '加载 A9 支付设置失败', 3000)
+  }
+}
+
+async function saveA9Settings() {
+  if (savingA9Settings.value) return
+  const incrementA9 = Number(a9SettingsForm.round_increment_a9)
+  if (!Number.isFinite(incrementA9) || incrementA9 <= 0) {
+    appStore.showToast('warning', 'A9 取整增量必须大于 0', 3000)
+    return
+  }
+  savingA9Settings.value = true
+  try {
+    const res = await adminShopAPI.updateA9PaymentSettings({
+      enabled: a9SettingsForm.enabled,
+      cny_per_a9: a9SettingsForm.cny_per_a9.trim(),
+      round_increment_raw: Math.round(incrementA9 * 1_000_000_000),
+    })
+    a9Settings.value = res.data
+    a9SettingsForm.enabled = res.data.enabled
+    a9SettingsForm.cny_per_a9 = res.data.cny_per_a9
+    a9SettingsForm.round_increment_a9 = res.data.round_increment_a9
+    appStore.showToast('success', 'A9 支付设置已保存', 2500)
+    await loadProducts()
+  } catch (error: any) {
+    appStore.showToast('error', error?.message || '保存 A9 支付设置失败', 3000)
+  } finally {
+    savingA9Settings.value = false
   }
 }
 
@@ -1105,7 +1210,7 @@ async function removeBanner(banner: ShopBanner) {
 }
 
 onMounted(async () => {
-  await Promise.all([loadProducts(), loadCategories(), loadBanners(), loadOrders()])
+  await Promise.all([loadProducts(), loadCategories(), loadBanners(), loadOrders(), loadA9Settings()])
 })
 </script>
 

@@ -1,7 +1,7 @@
 {
-  "name": "3API - ChatGPT Plus/Pro 代充值与成品号",
+  "name": "3API - AI API 接入与会员服务",
   "short_name": "3API",
-  "description": "ChatGPT Plus / Pro 官方直充、独享成品号与租号服务，支付宝支付，支付后提交 Session 即可到账。",
+  "description": "一个 API Key 统一接入主流 AI 模型，也提供会员充值、成品号与租号服务。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "/",

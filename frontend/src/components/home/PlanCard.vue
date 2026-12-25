@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import BrandLogo from './BrandLogo.vue'
 import { formatCNY, type PublicProduct } from '@/api/publicShop'
+import { formatA9Raw } from '@/api/a9'
 import { shopCategoryLabel, shopCategoryBenefits } from '@/constants/shop'
 
 const props = defineProps<{
@@ -11,6 +12,8 @@ const props = defineProps<{
   active?: boolean
   /** 登录后展示推广奖励 */
   showCommission?: boolean
+  /** A9 pricing is currently purchasable only in the authenticated /shop flow. */
+  showA9Price?: boolean
   affCode?: string
 }>()
 
@@ -78,6 +81,12 @@ const tagText = computed(() => badgeText.value || categoryLabel.value)
       <i v-if="priceUnit">{{ priceUnit }}</i>
       <span class="tier-card__tag">{{ tagText }}</span>
     </div>
+
+    <p v-if="showA9Price && (product.price_a9_raw || 0) > 0" class="tier-card__a9" data-testid="a9-product-price">
+      <span>A9 定价</span>
+      <b>{{ formatA9Raw(product.price_a9_raw) }} A9</b>
+      <em v-if="product.price_a9_source === 'override'">专属价</em>
+    </p>
 
     <ul class="tier-card__list">
       <li v-for="(benefit, i) in benefits" :key="i">
@@ -152,6 +161,9 @@ const tagText = computed(() => badgeText.value || categoryLabel.value)
 .tier-card__cta:disabled { color: var(--ui-muted); background: var(--ui-surface-muted); cursor: not-allowed; }
 .tier-card__meta, .tier-card__commission { justify-content: space-between; margin-top: 12px; color: var(--ui-muted); font-size: 12px; }
 .tier-card__commission-amt { font-size: 14px; font-weight: 650; color: var(--ui-link); }
+.tier-card__a9 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px; margin-top: 9px; color: var(--ui-muted); font-size: 12px; }
+.tier-card__a9 b { color: var(--ui-ink); font-size: 14px; font-weight: 700; }
+.tier-card__a9 em { font-style: normal; border-radius: 5px; padding: 1px 6px; background: var(--ui-surface-muted); color: var(--ui-link); font-weight: 600; }
 @container (max-width: 300px) {
   .tier-card__head { align-items: start; }
   .tier-card__star { order: -1; margin-right: 55%; }

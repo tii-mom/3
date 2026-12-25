@@ -366,6 +366,11 @@ export default {
     invitationCodeValidating: '正在验证邀请码...',
     invitationCodeInvalidCannotRegister: '邀请码无效，请检查后重试',
     oauthOrContinue: '或使用其他继续',
+    a9WalletDivider: '或使用 TON 钱包',
+    a9WalletLogin: '连接 TON 钱包登录',
+    a9WalletWaiting: '等待钱包确认...',
+    a9WalletNote: '仅验证钱包归属，不会发起转账或支付。',
+    a9WalletLoginSuccess: 'TON 钱包登录成功',
     linuxdo: {
       signIn: '使用 Linux.do 登录',
       orContinue: '或使用邮箱密码继续',

@@ -24,9 +24,9 @@ assert(!indexHtml.includes('id="seo-snapshot"'), 'Homepage index.html must not e
 assert(!indexHtml.includes('id="seo-snapshot-style"'), 'Homepage index.html must not include SEO snapshot styles.')
 assert(indexHtml.includes('<div id="app"></div>'), 'Homepage index.html must remain a clean Vue app shell.')
 
-// 销售业务首页：title/description 以源文件为准（不得回退为旧 API 中转站文案）
-assert(indexHtml.includes('<title>3API - ChatGPT Plus/Pro 代充值与成品号独享账号</title>'), 'Homepage title must reflect the sales business.')
-assert(/<meta\s+name="description"\s+content="3API 提供 ChatGPT/.test(indexHtml), 'Homepage description must reflect the sales business.')
+// API 为主、会员充值与成品号并行的首页：title/description 以源文件为准。
+assert(indexHtml.includes('<title>3API - AI API 接入与会员充值、成品号服务</title>'), 'Homepage title must reflect API access plus membership services.')
+assert(/<meta\s+name="description"\s+content="3API 提供 AI API 网关/.test(indexHtml), 'Homepage description must lead with API access and retain membership services.')
 assert(!/AI API 中转站与多模型统一接入/.test(indexHtml), 'Homepage must not use the legacy API-relay title.')
 assert(!/Sub2API|Subscription to API Conversion Platform/i.test(indexHtml), 'Homepage must not expose legacy Sub2API branding.')
 

@@ -24,5 +24,8 @@ func RegisterShopRoutes(
 		shop.GET("/orders/my", shopHandler.MyOrders)
 		shop.POST("/orders/claim", shopHandler.ClaimOrder)
 		shop.POST("/orders/:id/delivery", shopHandler.SubmitDelivery)
+		shop.GET("/a9-payments/:id", shopHandler.GetA9Payment)
+		shop.POST("/a9-payments/:id/prepare", shopHandler.PrepareA9Payment)
+		shop.POST("/a9-payments/:id/verify", shopHandler.VerifyA9Payment)
 	}
 }

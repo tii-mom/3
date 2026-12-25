@@ -23,6 +23,9 @@ func RegisterAuthRoutes(
 ) {
 	// 创建速率限制器
 	rateLimiter := middleware.NewRateLimiter(redisClient)
+	// A9 wallet config/manifest are public reads; the manifest is consumed by TON Connect wallets.
+	v1.GET("/a9/config", h.Auth.A9Config)
+	v1.GET("/a9/tonconnect-manifest", h.Auth.A9Manifest)
 
 	// 公开接口
 	auth := v1.Group("/auth")
@@ -40,6 +43,12 @@ func RegisterAuthRoutes(
 		auth.POST("/login/2fa", rateLimiter.LimitWithOptions("auth-login-2fa", 20, time.Minute, middleware.RateLimitOptions{
 			FailureMode: middleware.RateLimitFailClose,
 		}), h.Auth.Login2FA)
+		auth.POST("/a9/challenge", rateLimiter.LimitWithOptions("auth-a9-challenge", 20, time.Minute, middleware.RateLimitOptions{
+			FailureMode: middleware.RateLimitFailClose,
+		}), h.Auth.A9Challenge)
+		auth.POST("/a9/verify", rateLimiter.LimitWithOptions("auth-a9-verify", 30, time.Minute, middleware.RateLimitOptions{
+			FailureMode: middleware.RateLimitFailClose,
+		}), h.Auth.A9Verify)
 		auth.POST("/send-verify-code", rateLimiter.LimitWithOptions("auth-send-verify-code", 5, time.Minute, middleware.RateLimitOptions{
 			FailureMode: middleware.RateLimitFailClose,
 		}), h.Auth.SendVerifyCode)
@@ -227,6 +236,13 @@ func RegisterAuthRoutes(
 	authenticated.Use(servermiddleware.BackendModeUserGuard(settingService))
 	{
 		authenticated.GET("/auth/me", h.Auth.GetCurrentUser)
+		authenticated.GET("/auth/a9/wallet", h.Auth.A9Wallet)
+		authenticated.POST("/auth/a9/bind/challenge", rateLimiter.LimitWithOptions("auth-a9-bind-challenge", 20, time.Minute, middleware.RateLimitOptions{
+			FailureMode: middleware.RateLimitFailClose,
+		}), h.Auth.A9BindChallenge)
+		authenticated.POST("/auth/a9/bind/verify", rateLimiter.LimitWithOptions("auth-a9-bind-verify", 30, time.Minute, middleware.RateLimitOptions{
+			FailureMode: middleware.RateLimitFailClose,
+		}), h.Auth.A9BindVerify)
 		// 撤销所有会话（需要认证）
 		authenticated.POST("/auth/revoke-all-sessions", h.Auth.RevokeAllSessions)
 		authenticated.POST("/auth/oauth/bind-token", h.Auth.PrepareOAuthBindAccessTokenCookie)
