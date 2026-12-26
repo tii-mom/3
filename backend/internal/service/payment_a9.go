@@ -9,7 +9,7 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
-	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
+	"github.com/Wei-Shaw/sub2api/ent/subscriptionplan"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
@@ -38,7 +38,7 @@ func (s *PaymentService) A9CheckoutInfo(ctx context.Context, cfg *PaymentConfig)
 	if s == nil || s.shopService == nil || cfg == nil || !cfg.Enabled {
 		return info
 	}
-	if !s.shopService.a9.cfg.PaymentReady() {
+	if !s.shopService.a9.cfg.UnifiedCheckoutEnabled || !s.shopService.a9.cfg.PaymentReady() {
 		return info
 	}
 	settings, err := s.shopService.loadA9PricingSettings(ctx)
@@ -63,6 +63,9 @@ func (s *PaymentService) CreateA9Order(ctx context.Context, req CreateOrderReque
 	}
 	if s.shopService == nil || cfg == nil {
 		return nil, infraerrors.ServiceUnavailable("A9_PAYMENT_UNAVAILABLE", "A9 payment is not configured")
+	}
+	if !s.shopService.a9.cfg.UnifiedCheckoutEnabled {
+		return nil, infraerrors.ServiceUnavailable("A9_UNIFIED_PAUSED", "A9 recharge and subscription checkout is paused")
 	}
 	plan, err := s.validateOrderInput(ctx, req, cfg)
 	if err != nil {
@@ -96,12 +99,8 @@ func (s *PaymentService) CreateA9Order(ctx context.Context, req CreateOrderReque
 	if err != nil {
 		return nil, err
 	}
-	if cnyMinor <= 0 || cnyPayStr == "" {
+	if cnyMinor <= 0 || cnyPayStr == "" || (plan == nil && req.Amount != payAmount) {
 		return nil, infraerrors.BadRequest("INVALID_AMOUNT", "amount must be a positive number")
-	}
-	priceA9Raw, err := s.shopService.a9PriceForCNY(ctx, cnyMinor)
-	if err != nil {
-		return nil, err
 	}
 	payerWallet, err := s.shopService.a9PayerWallet(ctx, req.UserID)
 	if err != nil {
@@ -109,19 +108,40 @@ func (s *PaymentService) CreateA9Order(ctx context.Context, req CreateOrderReque
 	}
 	now := time.Now()
 	expiresAt := now.Add(s.shopService.a9.cfg.PaymentTTL())
-	order, err := s.createA9OrderRow(ctx, req, user, plan, cfg, orderAmount, limitAmount, payAmount, expiresAt)
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	target := cnyMinor
+	if plan != nil {
+		target = plan.ID
+		locked, err := tx.SubscriptionPlan.Query().Where(subscriptionplan.IDEQ(plan.ID)).ForShare().Only(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !locked.ForSale || locked.GroupID != plan.GroupID || locked.Price != plan.Price || locked.ValidityDays != plan.ValidityDays || locked.ValidityUnit != plan.ValidityUnit || locked.Currency != plan.Currency {
+			return nil, infraerrors.Conflict("A9_PLAN_CHANGED", "Subscription plan changed. Review the updated plan")
+		}
+	}
+	if err = lockA9Intent(ctx, tx, req.UserID, req.OrderType, target); err != nil {
+		return nil, err
+	}
+	priceA9Raw, err := lockedA9Quote(ctx, tx, cnyMinor, sql.NullInt64{})
+	if err != nil {
+		return nil, err
+	}
+	order, err := s.createA9OrderRow(ctx, tx, req, user, plan, cfg, orderAmount, limitAmount, payAmount, expiresAt)
 	if err != nil {
 		return nil, err
 	}
 	invoice, err := s.shopService.createA9PaymentForPaymentOrder(
-		ctx, order.ID, order.OutTradeNo, req.UserID, req.OrderType, payerWallet, priceA9Raw, now, expiresAt,
+		ctx, tx, cnyMinor, order.ID, order.OutTradeNo, req.UserID, req.OrderType, payerWallet, priceA9Raw, now, expiresAt,
 	)
 	if err != nil {
-		_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).
-			SetStatus(OrderStatusFailed).
-			SetFailedAt(now).
-			SetFailedReason("A9 invoice creation failed").
-			Save(ctx)
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &CreateOrderResponse{
@@ -149,7 +169,7 @@ func calculateA9OrderCNY(limitAmount float64, orderType string, usdToCnyRate flo
 }
 
 func (s *PaymentService) createA9OrderRow(
-	ctx context.Context,
+	ctx context.Context, tx *dbent.Tx,
 	req CreateOrderRequest,
 	user *User,
 	plan *dbent.SubscriptionPlan,
@@ -157,11 +177,6 @@ func (s *PaymentService) createA9OrderRow(
 	orderAmount, limitAmount, payAmount float64,
 	expiresAt time.Time,
 ) (*dbent.PaymentOrder, error) {
-	tx, err := s.entClient.Tx(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("begin transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
 	if err := s.checkPendingLimit(ctx, tx, req.UserID, cfg.MaxPendingOrders); err != nil {
 		return nil, err
 	}
@@ -204,9 +219,6 @@ func (s *PaymentService) createA9OrderRow(
 	if err != nil {
 		return nil, fmt.Errorf("set recharge code: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit A9 payment order: %w", err)
-	}
 	return order, nil
 }
 
@@ -217,77 +229,61 @@ func (s *PaymentService) CompleteA9Payment(ctx context.Context, paymentOrderID, 
 	if s == nil || s.entClient == nil || s.shopService == nil || s.shopService.db == nil {
 		return infraerrors.ServiceUnavailable("A9_PAYMENT_UNAVAILABLE", "A9 payment service is unavailable")
 	}
-	var (
-		invoiceStatus  string
-		invoiceVersion int16
-		invoiceAmount  int64
-		orderType      string
-		linkedOrderID  int64
-		recordedHash   string
-	)
-	err := s.shopService.db.QueryRowContext(ctx, `
-SELECT status, verification_version, amount_a9_raw, COALESCE(payment_order_id, 0), order_type, COALESCE(tx_hash, '')
-FROM a9_payments WHERE id = $1`, a9PaymentID).Scan(
-		&invoiceStatus, &invoiceVersion, &invoiceAmount, &linkedOrderID, &orderType, &recordedHash,
-	)
+	// Lock the same receipt and target as cancellation before transitioning
+	// the business order. Never replace a conflicting provider reference.
+	tx, err := s.shopService.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var previousStatus, previousHash string
+	var invoiceAmount int64
+	var payAmount float64
+	err = tx.QueryRowContext(ctx, `
+SELECT p.status, p.payment_trade_no, a.amount_a9_raw, p.pay_amount
+FROM a9_payments a JOIN payment_orders p ON `+a9GrantPaymentJoinSQL+`
+WHERE p.id=$1 AND a.id=$2 AND a.tx_hash=$3 FOR UPDATE OF a,p`,
+		paymentOrderID, a9PaymentID, txHash).Scan(&previousStatus, &previousHash, &invoiceAmount, &payAmount)
 	if errors.Is(err, sql.ErrNoRows) {
-		return infraerrors.NotFound("A9_PAYMENT_NOT_FOUND", "A9 payment not found")
+		return infraerrors.Conflict("A9_PAYMENT_NOT_VERIFIED", "no matching paid receipt and order quote")
 	}
 	if err != nil {
 		return fmt.Errorf("load A9 payment: %w", err)
 	}
-	if invoiceStatus != "paid" || invoiceVersion < 2 || invoiceAmount <= 0 || recordedHash == "" || recordedHash != txHash {
-		return infraerrors.BadRequest("A9_PAYMENT_NOT_VERIFIED", "A9 payment has no matching strict-finality proof")
+	switch previousStatus {
+	case OrderStatusPending, OrderStatusExpired:
+		if previousHash != "" {
+			return infraerrors.Conflict("A9_PAYMENT_TARGET_MISMATCH", "payment order already has a reference")
+		}
+	case OrderStatusPaid, OrderStatusRecharging, OrderStatusFailed, OrderStatusCompleted:
+		if previousHash != txHash {
+			return infraerrors.Conflict("A9_PAYMENT_TARGET_MISMATCH", "payment reference mismatch")
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		if previousStatus == OrderStatusCompleted {
+			return nil
+		}
+		return s.executeFulfillment(ctx, paymentOrderID)
+	default:
+		return infraerrors.Conflict("A9_ORDER_NOT_PAYABLE", "A9 payment order is not in a payable state")
 	}
-	if linkedOrderID != paymentOrderID || (orderType != payment.OrderTypeBalance && orderType != payment.OrderTypeSubscription) {
-		return infraerrors.BadRequest("A9_PAYMENT_TARGET_MISMATCH", "A9 payment does not target this payment order")
-	}
-	order, err := s.entClient.PaymentOrder.Get(ctx, paymentOrderID)
-	if err != nil {
-		return fmt.Errorf("load payment order: %w", err)
-	}
-	if order.PaymentType != a9PaymentType || order.OrderType != orderType {
-		return infraerrors.BadRequest("A9_PAYMENT_TARGET_MISMATCH", "A9 payment does not match payment order type")
-	}
-	if order.Status == OrderStatusCompleted {
-		return nil
-	}
-	if psIsRefundStatus(order.Status) {
-		return infraerrors.BadRequest("INVALID_STATUS", "refund-related order cannot fulfill")
-	}
-	now := time.Now()
-	previousStatus := order.Status
-	c, err := s.entClient.PaymentOrder.Update().Where(
-		paymentorder.IDEQ(paymentOrderID),
-		paymentorder.StatusIn(OrderStatusPending, OrderStatusExpired),
-	).SetStatus(OrderStatusPaid).
-		SetPaymentTradeNo(txHash).
-		SetPaidAt(now).
-		SetProviderSnapshot(map[string]any{
-			"payment_method": "a9",
-			"a9_payment_id":  a9PaymentID,
-			"a9_tx_hash":     txHash,
-			"a9_amount_raw":  invoiceAmount,
-			"a9_order_type":  orderType,
-		}).
-		ClearFailedAt().
-		ClearFailedReason().
-		Save(ctx)
+	result, err := tx.ExecContext(ctx, `
+UPDATE payment_orders SET status='PAID', payment_trade_no=$2::text, paid_at=NOW(), updated_at=NOW(),
+    failed_at=NULL, failed_reason=NULL,
+    provider_snapshot=jsonb_build_object('payment_method','a9','a9_payment_id',$3::bigint,
+        'a9_tx_hash',$2::text,'a9_amount_raw',$4::bigint,'a9_order_type',order_type)
+WHERE id=$1 AND status IN ('PENDING','EXPIRED') AND payment_trade_no=''`,
+		paymentOrderID, txHash, a9PaymentID, invoiceAmount)
 	if err != nil {
 		return fmt.Errorf("mark A9 order paid: %w", err)
 	}
-	if c == 0 {
-		current, getErr := s.entClient.PaymentOrder.Get(ctx, paymentOrderID)
-		if getErr != nil {
-			return getErr
-		}
-		if current.Status == OrderStatusCompleted {
-			return nil
-		}
-		if current.Status == OrderStatusPaid || current.Status == OrderStatusRecharging || current.Status == OrderStatusFailed {
-			return s.executeFulfillment(ctx, paymentOrderID)
-		}
-		return infraerrors.Conflict("A9_ORDER_NOT_PAYABLE", "A9 payment order is not in a payable state")
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		return infraerrors.Conflict("A9_ORDER_NOT_PAYABLE", "payment order changed during confirmation")
+	}
+	if err := tx.Commit(); err != nil {
+		return err
 	}
 	if previousStatus == OrderStatusExpired {
 		s.writeAuditLog(ctx, paymentOrderID, "ORDER_RECOVERED", a9PaymentType, map[string]any{
@@ -299,7 +295,7 @@ FROM a9_payments WHERE id = $1`, a9PaymentID).Scan(
 	}
 	s.writeAuditLog(ctx, paymentOrderID, "ORDER_PAID", a9PaymentType, map[string]any{
 		"tradeNo":     txHash,
-		"payAmount":   order.PayAmount,
+		"payAmount":   payAmount,
 		"a9PaymentID": a9PaymentID,
 		"a9AmountRaw": invoiceAmount,
 	})

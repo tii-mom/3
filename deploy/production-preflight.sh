@@ -68,25 +68,7 @@ restore_container="sub2api-preflight-postgres-$run_id"
 restore_network="sub2api-preflight-$run_id"
 restore_password=$(openssl rand -hex 24)
 
-# prune_old_backups 只保留最近的若干组备份（.dump + 配套 financialgate 报告）。
-# 脚本原本没有任何 retention：每次 preflight 新增一份 dump 且永不清理，
-# 长期部署会让 backups/preflight 单调增长。默认保留 3 组，覆盖「本次 +
-# 前两次」的回滚需求；可通过 PREFLIGHT_BACKUP_KEEP 覆盖。
-prune_old_backups() {
-  local keep=${PREFLIGHT_BACKUP_KEEP:-3}
-  local index=0
-  local candidate
-  while IFS= read -r candidate; do
-    index=$((index + 1))
-    (( index <= keep )) && continue
-    # 绝不删除本次刚生成的备份
-    [[ "$candidate" == "$backup_path" ]] && continue
-    rm -f -- "$candidate"
-    rm -f -- "${candidate%.dump}-financialgate.json"
-    printf 'Pruned old backup: %s\n' "$candidate"
-  done < <(ls -1t "$BACKUP_DIR"/sub2api-*.dump 2>/dev/null || true)
-}
-
+# Retention is a separate, approved maintenance operation.
 cleanup() {
   # 必须带 -v：restore 容器未显式声明卷，Docker 会给它建匿名卷并把整库
   # pg_restore 进去（约 1.5~2GB）。只删容器不删卷的话，每次 preflight 都会
@@ -132,7 +114,7 @@ fi
 mkdir -p "$BACKUP_DIR"
 docker exec "$PROD_POSTGRES_CONTAINER" \
   pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-  --format=custom --compress=6 --no-owner --no-acl > "$backup_path"
+  --lock-wait-timeout=3s --format=custom --compress=6 --no-owner --no-acl > "$backup_path"
 if [[ ! -s "$backup_path" ]]; then
   printf 'Logical backup is empty: %s\n' "$backup_path" >&2
   exit 1
@@ -140,13 +122,9 @@ fi
 backup_sha256=$(sha256_file "$backup_path")
 printf 'Backup created before candidate validation: %s\n' "$backup_path"
 printf 'Backup SHA-256: %s\n' "$backup_sha256"
-# 新备份已落盘且校验通过，此时清理旧备份最安全：即使后续演练失败，
-# 本次备份依然可作为回滚点，不会出现「旧备份删了、新备份又没用」的窗口。
-prune_old_backups
-
 docker pull "$TARGET_IMAGE" >/dev/null
 docker pull "$RESTORE_IMAGE" >/dev/null
-docker network create "$restore_network" >/dev/null
+docker network create --internal "$restore_network" >/dev/null
 docker run -d --name "$restore_container" --network "$restore_network" \
   --label sub2api.preflight=true \
   -e POSTGRES_USER=preflight \
@@ -183,15 +161,11 @@ if ! docker run --rm --network "$restore_network" --entrypoint /app/financialgat
   -database-url "postgres://preflight:$restore_password@$restore_container:5432/sub2api_restore?sslmode=disable" \
   -timeout 10m > "$report_path"; then
   printf 'Financial gate failed against the isolated restore. Production was not modified.\n' >&2
-  printf 'Credit bucket mismatch details (isolated restore only):\n' >&2
-  docker exec "$restore_container" psql -X -U preflight -d sub2api_restore \
-    -c "SELECT u.id AS user_id, u.balance AS legacy_balance, a.transferable_credit, a.non_transferable_credit, a.debt, u.balance - (a.transferable_credit + a.non_transferable_credit - a.debt) AS difference FROM users u JOIN user_credit_accounts a ON a.user_id = u.id WHERE u.balance <> a.transferable_credit + a.non_transferable_credit - a.debt ORDER BY u.id LIMIT 20" \
-    >&2 || true
   printf 'Backup retained at %s (SHA-256: %s).\n' "$backup_path" "$backup_sha256" >&2
   exit 1
 fi
 
-if ! jq -e '.reconciliation | to_entries | all(.value == 0)' "$report_path" >/dev/null; then
+if ! jq -e '(.migrations_after_first > 0) and (.migrations_after_first == .migrations_after_second) and (.reconciliation | type == "object" and length > 0 and all(.[]; . == 0))' "$report_path" >/dev/null; then
   printf 'Financial reconciliation failed; report retained at %s.\n' "$report_path" >&2
   exit 1
 fi

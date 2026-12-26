@@ -37,6 +37,7 @@ type A9RuntimeConfig struct {
 	TonCenterV2URL         string
 	TonCenterAPIKey        string
 	PaymentEnabled         bool
+	UnifiedCheckoutEnabled bool
 	ConfigError            string
 }
 
@@ -62,7 +63,9 @@ func loadA9RuntimeConfig() A9RuntimeConfig {
 		TonCenterV2URL:  strings.TrimRight(envString("A9_TONCENTER_V2_API_URL", DefaultA9TonCenterV2URL), "/"),
 		TonCenterAPIKey: envString("A9_TONCENTER_API_KEY", os.Getenv("TONCENTER_API_KEY")),
 		PaymentEnabled:  envBool("A9_PAYMENT_ENABLED", true),
-		DappOrigin:      strings.TrimRight(envString("A9_DAPP_ORIGIN", DefaultA9DappOrigin), "/"),
+		// Explicit opt-in. Never infer this from the existing shop switch.
+		UnifiedCheckoutEnabled: os.Getenv("A9_UNIFIED_CHECKOUT_ENABLED") == "true",
+		DappOrigin:             strings.TrimRight(envString("A9_DAPP_ORIGIN", DefaultA9DappOrigin), "/"),
 	}
 	switch cfg.Network {
 	case "mainnet":

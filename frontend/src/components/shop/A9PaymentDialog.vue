@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   a9API,
   formatA9Raw,
@@ -9,6 +9,8 @@ import {
 import { useAppStore } from '@/stores'
 import { useA9WalletAuth } from '@/composables/useA9WalletAuth'
 import { ensureBoundWalletConnected, sendA9WalletTransaction } from '@/composables/useA9TonConnect'
+import { capturePaymentSession } from '@/api/authSession'
+import { checkedTransfer, pending, sameInvoice, walletMatches } from './a9PaymentSafety'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 
 const props = defineProps<{
@@ -28,22 +30,21 @@ const sending = ref(false)
 const verifying = ref(false)
 const walletError = ref('')
 const status = ref<A9PaymentView | null>(null)
+const dispatched = ref(false)
+const inspected = ref(false)
+const ready = ref(false)
+const attempted = ref(false)
 let pollTimer: ReturnType<typeof setTimeout> | null = null
-let stopped = false
+let generation = 0
+let sameSession = () => false
 
 const current = computed(() => status.value || props.invoice)
 const isPaid = computed(() => current.value?.status === 'paid')
-const isExpired = computed(() => {
-  if (!current.value) return true
-  if (current.value.status === 'expired') return true
-  return new Date(current.value.expires_at).getTime() <= Date.now()
-})
-const needsBinding = computed(() =>
-  !!current.value && (
-    !boundWallet.value ||
-    boundWallet.value.wallet_raw.toLowerCase() !== current.value.payer_wallet_raw.toLowerCase()
-  )
-)
+const isExpired = computed(() => current.value?.status === 'expired' ||
+  Date.parse(current.value?.expires_at || '') <= Date.now())
+const canPay = computed(() => !!current.value && ready.value && !attempted.value &&
+  current.value.wallet_attempted === false && pending(current.value))
+const needsBinding = computed(() => !!current.value && !walletMatches(current.value, boundWallet.value))
 const orderTypeLabel = computed(() => {
   switch (current.value?.order_type) {
     case 'balance': return '余额充值单'
@@ -69,132 +70,204 @@ function shortAddress(value?: string): string {
 }
 
 function stopPolling() {
-  stopped = true
   if (pollTimer) clearTimeout(pollTimer)
   pollTimer = null
 }
 
-async function loadBoundWallet() {
-  try {
-    const res = (await a9API.wallet()).data
-    boundWallet.value = res.bound ? (res.wallet || null) : null
-  } catch {
-    boundWallet.value = null
-  }
+function invalidate() {
+  generation++
+  dispatched.value = false
+  stopPolling()
+  inspected.value = false
+  ready.value = false
+  boundWallet.value = null
+  verifying.value = false
+  sending.value = false
 }
 
-async function connectBoundWallet() {
-  if (binding.value || !current.value) return
-  walletError.value = ''
-  try {
-    if (!boundWallet.value) {
-      boundWallet.value = await bindWallet()
-    }
-    if (boundWallet.value.wallet_raw.toLowerCase() !== current.value.payer_wallet_raw.toLowerCase()) {
-      throw new Error('当前账号绑定的钱包与该订单付款钱包不一致，请重新下单')
-    }
-    await ensureBoundWalletConnected(current.value.payer_wallet_raw)
-    appStore.showSuccess('TON 钱包已连接')
-  } catch (error: any) {
-    walletError.value = error?.message || '连接 TON 钱包失败，请重试'
-  }
+function active(run: number, invoice: A9PaymentView) {
+  if (run !== generation || !props.show || !props.invoice || !sameInvoice(invoice, props.invoice)) return false
+  if (sameSession()) return true
+  invalidate()
+  walletError.value = '登录状态已变化，请重新打开订单核对支付进度。'
+  return false
 }
 
-async function refreshStatus(options: { silent?: boolean; triggerVerify?: boolean } = {}) {
-  if (!current.value) return
-  if (!options.silent) verifying.value = true
-  try {
-    const res = (options.triggerVerify
-      ? await a9API.verifyPayment(current.value.id)
-      : await a9API.getPayment(current.value.id)).data
-    status.value = res
-    if (res.status === 'paid') {
-      stopPolling()
-      emit('paid', res)
-      emit('refresh')
-    } else if (['expired', 'review', 'cancelled'].includes(res.status)) {
-      stopPolling()
-      emit('refresh')
-    }
-  } catch (error: any) {
-    if (!options.silent) appStore.showError(error?.message || '查询 A9 支付状态失败')
-  } finally {
-    if (!options.silent) verifying.value = false
-  }
+function close() {
+  invalidate()
+  emit('close')
 }
 
-async function payWithWallet() {
-  if (!current.value || sending.value) return
-  walletError.value = ''
-  const invoice = current.value
-  try {
-    if (needsBinding.value) {
-      await connectBoundWallet()
-      if (!boundWallet.value) return
-    } else {
-      await ensureBoundWalletConnected(invoice.payer_wallet_raw)
-    }
-    sending.value = true
-    const prepared = (await a9API.preparePayment(invoice.id)).data
-    await sendA9WalletTransaction({
-      validUntil: prepared.valid_until,
-      messages: prepared.messages,
-    })
-    appStore.showSuccess('交易已提交，正在等待链上确认')
-    await refreshStatus({ triggerVerify: true, silent: true })
-    schedulePoll()
-  } catch (error: any) {
-    walletError.value = error?.message || '发起 A9 支付失败'
-  } finally {
-    sending.value = false
+function accept(invoice: A9PaymentView, fresh: A9PaymentView) {
+  if (!sameInvoice(invoice, fresh)) throw new Error('订单信息已变化，请关闭后重新核对。')
+  if (fresh.wallet_attempted !== false) attempted.value = true
+  inspected.value = true
+  status.value = fresh
+  if (fresh.status !== 'pending') {
+    stopPolling()
+    if (fresh.status === 'paid' && invoice.status !== 'paid') emit('paid', fresh)
+    emit('refresh')
   }
 }
 
 function schedulePoll() {
-  if (stopped || !current.value || !['pending'].includes(current.value.status)) return
-  if (pollTimer) clearTimeout(pollTimer)
-  pollTimer = setTimeout(async () => {
-    if (stopped) return
-    await refreshStatus({ silent: true, triggerVerify: true })
-    if (!stopped && current.value?.status === 'pending') {
-      await loadBoundWallet()
+  stopPolling()
+  if (current.value?.status === 'pending') {
+    pollTimer = setTimeout(() => refreshStatus(true), 6000)
+  }
+}
+
+// Unknown outcomes use GET only, even after closing the dialog or reloading.
+// Only the server's atomic prepare can move a new invoice into the attempted state.
+async function refreshStatus(silent = false) {
+  const run = generation
+  const invoice = current.value
+  if (!invoice || verifying.value || (sending.value && !dispatched.value) ||
+      !active(run, invoice) || (inspected.value && invoice.status === 'paid')) return
+  stopPolling()
+  verifying.value = true
+  try {
+    const fresh = (await a9API.getPayment(invoice.id)).data
+    if (!active(run, invoice)) return
+    accept(invoice, fresh)
+    if (!active(run, invoice)) return
+    if (!attempted.value && pending(fresh)) {
+      const wallet = (await a9API.wallet()).data
+      if (!active(run, invoice)) return
+      boundWallet.value = wallet.bound ? wallet.wallet || null : null
+    }
+    ready.value = true
+    if (!silent || fresh.status === 'paid') walletError.value = ''
+  } catch {
+    if (!active(run, invoice)) return
+    ready.value = false
+    if (!silent) walletError.value = '暂时无法确认，请稍后查询原订单，勿重复付款。'
+  } finally {
+    if (active(run, invoice)) {
+      verifying.value = false
       schedulePoll()
     }
-  }, 6000)
+  }
+}
+
+async function connectBoundWallet() {
+  const run = generation
+  const invoice = current.value
+  if (!invoice || !active(run, invoice) || !canPay.value || binding.value || sending.value || verifying.value) return
+  walletError.value = ''
+  sending.value = true
+  stopPolling()
+  try {
+    const wallet = boundWallet.value || await bindWallet()
+    if (!active(run, invoice)) return
+    if (!walletMatches(invoice, wallet)) throw new Error('绑定钱包与订单不一致，请核对原账号。')
+    await ensureBoundWalletConnected(invoice.payer_wallet_raw)
+    if (!active(run, invoice)) return
+    boundWallet.value = wallet
+    appStore.showSuccess('TON 钱包已连接')
+  } catch {
+    if (active(run, invoice)) walletError.value = '请确认所连钱包与订单指定的钱包一致。'
+  } finally {
+    if (active(run, invoice)) {
+      sending.value = false
+      schedulePoll()
+    }
+  }
+}
+
+async function payWithWallet() {
+  const run = generation
+  const invoice = current.value
+  if (!invoice || !active(run, invoice) || !canPay.value || !pending(invoice) ||
+      needsBinding.value || sending.value || binding.value || verifying.value) return
+  sending.value = true
+  stopPolling()
+  walletError.value = ''
+  try {
+    await ensureBoundWalletConnected(invoice.payer_wallet_raw)
+    if (!active(run, invoice)) return
+    // Recheck the order after leaving the page for wallet connection.
+    const before = (await a9API.getPayment(invoice.id)).data
+    if (!active(run, invoice)) return
+    accept(invoice, before)
+    if (!active(run, invoice) || !pending(before) || attempted.value) return
+    const binding = (await a9API.wallet()).data
+    if (!active(run, invoice)) return
+    if (!binding.bound || !walletMatches(invoice, binding.wallet)) throw new Error('钱包绑定已变化')
+    attempted.value = true
+    const prepared = (await a9API.preparePayment(invoice.id)).data
+    if (!active(run, invoice)) return
+    const final = (await a9API.getPayment(invoice.id)).data
+    if (!active(run, invoice)) return
+    accept(invoice, final)
+    if (!active(run, invoice) || !pending(final)) return
+    const confirmed = (await a9API.wallet()).data
+    if (!active(run, invoice)) return
+    if (!confirmed.bound || !walletMatches(invoice, confirmed.wallet)) throw new Error('钱包绑定已变化')
+    const transaction = checkedTransfer(final, prepared)
+    dispatched.value = true
+    schedulePoll()
+    await sendA9WalletTransaction(transaction, invoice.payer_wallet_raw)
+    if (active(run, invoice) && current.value?.status === 'pending') appStore.showSuccess('钱包已返回，等待链上确认')
+  } catch {
+    if (!active(run, invoice)) return
+    if (current.value?.status === 'paid') return
+    if (!attempted.value) ready.value = false
+    walletError.value = attempted.value
+      ? '未能确认付款结果，请查询原订单或联系客服，勿重复转账。'
+      : '连接或核验失败，请核对账号和钱包后查询订单。'
+  } finally {
+    if (active(run, invoice)) {
+      sending.value = false
+      if (attempted.value && current.value?.status === 'pending') void refreshStatus(true)
+      else schedulePoll()
+    }
+  }
 }
 
 watch(
   () => [props.show, props.invoice?.id] as const,
-  async ([show]) => {
-    if (!show) {
-      stopPolling()
-      return
-    }
-    stopped = false
+  ([show]) => {
+    invalidate()
     status.value = props.invoice
+    attempted.value = props.invoice?.wallet_attempted === true
     walletError.value = ''
-    await loadBoundWallet()
-    schedulePoll()
+    sameSession = capturePaymentSession()
+    if (show && props.invoice) void refreshStatus()
   },
   { immediate: true }
 )
 
-onBeforeUnmount(stopPolling)
+// Revalidate on resume. A stale response must never dispatch a wallet request.
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible' && props.show) void refreshStatus(true)
+}
+onMounted(() => document.addEventListener('visibilitychange', onVisibilityChange))
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  invalidate()
+})
 </script>
 
 <template>
-  <BaseDialog :show="show" title="使用 A9 支付" width="narrow" @close="emit('close')">
-    <div v-if="current" class="space-y-4" data-testid="a9-payment-dialog">
+  <BaseDialog :show="show" title="使用 A9 支付" width="narrow" @close="close">
+    <div v-if="current && !inspected" class="space-y-3">
+      <p role="status">{{ walletError || '正在核对原订单…' }}</p>
+      <button v-if="walletError" type="button" class="btn-secondary w-full" data-testid="a9-query-button"
+        :disabled="verifying" @click="refreshStatus()">查询支付进度</button>
+      <button type="button" class="btn-secondary w-full" @click="close">关闭</button>
+    </div>
+    <div v-else-if="current" class="space-y-4" data-testid="a9-payment-dialog">
       <div class="rounded-2xl border border-gray-100 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-800">
         <div class="flex items-center justify-between gap-3">
           <span class="text-sm text-gray-500 dark:text-gray-400">应付 A9</span>
-          <strong class="text-2xl tabular-nums text-gray-950 dark:text-white">{{ formatA9Raw(current.amount_a9_raw) }} A9</strong>
+          <strong class="min-w-0 break-all text-right text-2xl tabular-nums text-gray-950 dark:text-white">{{ formatA9Raw(current.amount_a9_raw) }} A9</strong>
         </div>
         <div class="mt-3 space-y-1.5 text-xs text-gray-500 dark:text-gray-400">
-          <div class="flex justify-between gap-3"><span>{{ orderTypeLabel }}</span><span class="font-mono">{{ current.order_no }}</span></div>
+          <div class="flex justify-between gap-3"><span>{{ orderTypeLabel }}</span><span class="min-w-0 break-all text-right font-mono">{{ current.order_no }}</span></div>
           <div class="flex justify-between gap-3"><span>付款钱包</span><span class="font-mono" :title="current.payer_wallet">{{ shortAddress(current.payer_wallet) }}</span></div>
           <div class="flex justify-between gap-3"><span>收款钱包</span><span class="font-mono" :title="current.merchant_wallet">{{ shortAddress(current.merchant_wallet) }}</span></div>
-          <div class="flex justify-between gap-3"><span>链上备注</span><span class="font-mono">{{ current.payment_memo }}</span></div>
+          <div class="flex justify-between gap-3"><span class="shrink-0">链上备注</span><span class="min-w-0 break-all text-right font-mono">{{ current.payment_memo }}</span></div>
           <div class="flex justify-between gap-3"><span>支付截止</span><span>{{ formatTime(current.expires_at) }}</span></div>
         </div>
       </div>
@@ -206,18 +279,21 @@ onBeforeUnmount(stopPolling)
       <div v-else-if="current.status === 'review'" class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200" role="alert">
         已检测到这笔订单的转账，但金额或时间不符合自动入账条件，已转人工核对。请勿重复支付，并联系客服处理。
       </div>
-      <div v-else-if="isExpired" class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200" role="alert">
-        支付窗口已过期，请返回重新下单。若你已付款，可点击下方「我已支付，重新核验」并联系客服。
+      <div v-else-if="isExpired || current.status === 'cancelled'" class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200" role="alert">
+        支付窗口已关闭。如已发起转账，请查询原订单或联系客服，勿重复支付。
+      </div>
+      <div v-else-if="attempted" data-testid="a9-query-only" class="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200" role="status">
+        这笔订单可能已发起支付，或属于无法确认付款记录的历史订单。仅可查询原订单，请勿再次转账。如未完成付款，请提供订单号，联系客服核对。
       </div>
       <div v-else class="rounded-2xl border border-primary-200 bg-primary-50 px-4 py-3 text-xs leading-5 text-primary-800 dark:border-primary-500/20 dark:bg-primary-500/10 dark:text-primary-200">
-        支付通过 TON 钱包签名完成：请在钱包内核对收款地址、A9 数量与备注后确认。3API 不会索取助记词或私钥；链上确认后订单会自动进入交付。
+        请在 TON 钱包内核对收款地址、A9 数量与备注。每笔订单只能发起一次付款，取消或中断后请查询原订单。
       </div>
 
       <div v-if="walletError" class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300" role="alert">
         {{ walletError }}
       </div>
 
-      <div v-if="needsBinding && !isPaid && !isExpired" class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-900">
+      <div v-if="canPay && needsBinding" class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-900">
         <p class="text-sm font-semibold text-gray-900 dark:text-white">先绑定并连接付款钱包</p>
         <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">只有订单指定的付款钱包转入 A9 才能自动入账。连接时仅验证钱包归属，不会转账。</p>
         <button type="button" class="btn-secondary mt-3 w-full justify-center rounded-xl px-4 py-2.5" :disabled="binding || sending" @click="connectBoundWallet">
@@ -227,7 +303,7 @@ onBeforeUnmount(stopPolling)
 
       <div class="flex flex-col gap-2">
         <button
-          v-if="!isPaid && !isExpired && current.status === 'pending' && !needsBinding"
+          v-if="canPay && !needsBinding"
           type="button"
           class="btn-primary min-h-11 w-full justify-center rounded-xl px-4 py-2.5"
           :disabled="sending || verifying"
@@ -237,19 +313,20 @@ onBeforeUnmount(stopPolling)
           {{ sending ? '等待钱包签名...' : '使用 TON 钱包支付 ' + formatA9Raw(current.amount_a9_raw) + ' A9' }}
         </button>
         <button
-          v-if="!isPaid && current.status !== 'cancelled'"
+          v-if="!isPaid"
           type="button"
           class="btn-secondary w-full justify-center rounded-xl px-4 py-2.5"
-          :disabled="verifying || sending"
-          @click="refreshStatus({ triggerVerify: true })"
+          :disabled="verifying || (sending && !dispatched)"
+          data-testid="a9-query-button"
+          @click="refreshStatus()"
         >
-          {{ verifying ? '正在核验链上记录...' : '我已支付，重新核验' }}
+          {{ verifying ? '正在查询支付进度...' : '查询支付进度' }}
         </button>
-        <button type="button" class="btn-secondary w-full justify-center rounded-xl px-4 py-2.5" @click="emit('close')">
-          {{ isPaid ? '完成' : '稍后支付' }}
+        <button type="button" class="btn-secondary w-full justify-center rounded-xl px-4 py-2.5" @click="close">
+          {{ isPaid ? '完成' : '关闭' }}
         </button>
       </div>
-      <p class="text-center text-[11px] text-gray-400 dark:text-gray-500">链上确认由 TonCenter 索引与 3API 后台核验；钱包支付网络费（TON）由付款方承担。</p>
+      <p class="text-center text-[11px] text-gray-400 dark:text-gray-500">链上确认由 TonCenter 索引与 3API 后台核验。钱包支付网络费（TON）由付款方承担。</p>
     </div>
   </BaseDialog>
 </template>

@@ -1,7 +1,15 @@
 <template>
   <div class="min-h-screen bg-gray-50 px-4 py-10 dark:bg-dark-900">
     <div class="mx-auto max-w-2xl">
-      <div v-if="isProcessing" class="card p-6 text-center">
+      <TotpLoginModal
+        v-if="totpChallenge"
+        ref="totpModal"
+        :temp-token="totpChallenge.token"
+        :user-email-masked="totpChallenge.email"
+        @verify="verifySecondFactor"
+        @cancel="cancelSecondFactor"
+      />
+      <div v-else-if="isProcessing" class="card p-6 text-center">
         <div class="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"></div>
         <h1 class="mt-4 text-lg font-semibold text-gray-900 dark:text-white">
           {{ t('auth.oauth.callbackTitle') }}
@@ -149,6 +157,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import TotpLoginModal from '@/components/auth/TotpLoginModal.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { useAppStore, useAuthStore } from '@/stores'
 import { apiClient } from '@/api/client'
@@ -156,6 +165,7 @@ import { buildApiUrl } from '@/api/url'
 import {
   exchangePendingOAuthCompletion,
   persistOAuthTokenContext,
+  type PendingOAuthExchangeResponse,
   type OAuthTokenResponse
 } from '@/api/auth'
 import {
@@ -184,7 +194,10 @@ const redirectTo = ref('/dashboard')
 const invalidCallback = ref(false)
 const EMAIL_OAUTH_PENDING_PROVIDER_KEY = 'email_oauth_pending_provider'
 
-type EmailOAuthPendingCompletion = Partial<OAuthTokenResponse> & {
+const totpChallenge = ref<{ token: string; email?: string } | null>(null)
+const totpModal = ref<InstanceType<typeof TotpLoginModal> | null>(null)
+
+type EmailOAuthPendingCompletion = PendingOAuthExchangeResponse & {
   error?: string
   provider?: string
   redirect?: string
@@ -274,12 +287,42 @@ function redirectProviderCallbackToBackend(provider: 'github' | 'google'): void 
 async function finalizeTokenResponse(tokenResponse: OAuthTokenResponse, redirect: string) {
   persistOAuthTokenContext(tokenResponse)
   await authStore.setToken(tokenResponse.access_token)
+  await finishLogin(redirect)
+}
+
+async function finishLogin(redirect: string) {
   if (typeof window !== 'undefined') {
     window.sessionStorage.removeItem(EMAIL_OAUTH_PENDING_PROVIDER_KEY)
   }
   clearAllAffiliateReferralCodes()
   appStore.showSuccess(t('auth.loginSuccess'))
   await router.replace(sanitizeRedirectPath(redirect))
+}
+
+async function verifySecondFactor(code: string) {
+  if (!totpChallenge.value || isSubmitting.value) return
+  isSubmitting.value = true
+  totpModal.value?.setVerifying(true)
+  try {
+    await authStore.login2FA(totpChallenge.value.token, code)
+  } catch (e: unknown) {
+    totpModal.value?.setError((e as Error)?.message || t('profile.totp.loginFailed'))
+    totpModal.value?.setVerifying(false)
+    return
+  } finally {
+    isSubmitting.value = false
+  }
+  totpChallenge.value = null
+  isProcessing.value = true
+  await finishLogin(redirectTo.value)
+}
+
+async function cancelSecondFactor() {
+  if (isSubmitting.value) return
+  totpChallenge.value = null
+  invalidCallback.value = true
+  window.sessionStorage.removeItem(EMAIL_OAUTH_PENDING_PROVIDER_KEY)
+  await router.replace('/login')
 }
 
 function hasOAuthTokenResponse(value: Partial<OAuthTokenResponse>): value is OAuthTokenResponse {
@@ -291,6 +334,12 @@ async function resumePendingEmailOAuth() {
   try {
     const completion = await exchangePendingOAuthCompletion() as EmailOAuthPendingCompletion
     const completionRedirect = completion.redirect || '/dashboard'
+    if (completion.requires_2fa === true) {
+      if (!completion.temp_token?.trim()) throw new Error(t('auth.loginFailed'))
+      redirectTo.value = sanitizeRedirectPath(completionRedirect)
+      totpChallenge.value = { token: completion.temp_token, email: completion.user_email_masked }
+      return
+    }
     if (hasOAuthTokenResponse(completion)) {
       await finalizeTokenResponse(completion, completionRedirect)
       return

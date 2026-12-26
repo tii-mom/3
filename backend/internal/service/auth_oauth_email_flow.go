@@ -465,11 +465,11 @@ func (s *AuthService) ValidatePasswordCredentials(ctx context.Context, email, pa
 		}
 		return nil, ErrServiceUnavailable
 	}
-	if !user.IsActive() {
-		return nil, ErrUserNotActive
-	}
 	if !s.CheckPassword(password, user.PasswordHash) {
 		return nil, ErrInvalidCredentials
+	}
+	if !user.IsActive() {
+		return nil, ErrUserNotActive
 	}
 	return user, nil
 }

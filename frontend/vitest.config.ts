@@ -28,12 +28,10 @@ export default defineConfig({
         'src/main.ts'
       ],
       thresholds: {
-        global: {
-          statements: 65,
-          branches: 67,
-          functions: 38,
-          lines: 65
-        }
+        statements: 65,
+        branches: 67,
+        functions: 38,
+        lines: 65
       }
     }
   }

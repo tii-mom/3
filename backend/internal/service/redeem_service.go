@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/creditctx"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 )
@@ -414,6 +416,28 @@ func (s *RedeemService) Redeem(ctx context.Context, userID int64, code string) (
 	if !redeemCode.CanUse() {
 		s.incrementRedeemErrorCount(ctx, userID)
 		return nil, ErrRedeemCodeUsed
+	}
+
+	// A payment worker can stop after creating its code and before redeeming
+	// it. Such a code remains reserved for that same paid order and owner.
+	// Look up only the embedded primary key. Unrelated custom codes retain
+	// the normal redemption path even when they also use a PAY- prefix.
+	if suffix, ok := strings.CutPrefix(redeemCode.Code, "PAY-"); ok {
+		id, _, hasNonce := strings.Cut(suffix, "-")
+		if orderID, parseErr := strconv.ParseInt(id, 10, 64); hasNonce && parseErr == nil && orderID > 0 {
+			order, err := s.entClient.PaymentOrder.Get(ctx, orderID)
+			if err != nil && !dbent.IsNotFound(err) {
+				return nil, fmt.Errorf("check payment code: %w", err)
+			}
+			if order != nil && order.RechargeCode == redeemCode.Code {
+				meta := creditctx.FromContext(ctx)
+				if meta.SourceType != "payment_order" || meta.SourceID != id || meta.EntryType != "paid_recharge" ||
+					order.UserID != userID || order.Status != OrderStatusRecharging || order.OrderType != "balance" ||
+					redeemCode.Type != RedeemTypeBalance || order.Amount != redeemCode.Value {
+					return nil, ErrRedeemCodeNotFound
+				}
+			}
+		}
 	}
 
 	// 验证兑换码类型的前置条件。邀请码属于注册流程，不能通过普通兑换接口使用。

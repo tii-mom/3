@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { AuthResponse } from '@/types'
+import type { LoginResponse } from './auth'
 
 export interface A9PublicConfig {
   wallet_login_enabled: boolean
@@ -55,6 +55,7 @@ export interface A9PaymentView {
   order_type?: 'shop' | 'balance' | 'subscription'
   order_no: string
   status: 'pending' | 'paid' | 'expired' | 'review' | 'cancelled'
+  wallet_attempted: boolean
   amount_a9_raw: number
   amount_a9: string
   network: string
@@ -101,7 +102,7 @@ export const a9API = {
     return apiClient.post<A9Challenge>('/auth/a9/challenge', {})
   },
   verify(data: A9VerifyPayload) {
-    return apiClient.post<AuthResponse>('/auth/a9/verify', data)
+    return apiClient.post<LoginResponse>('/auth/a9/verify', data)
   },
   bindChallenge() {
     return apiClient.post<A9Challenge>('/auth/a9/bind/challenge', {})

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/apikey"
 	"github.com/Wei-Shaw/sub2api/ent/paymentauditlog"
@@ -149,6 +150,11 @@ func expectedNotificationProviderKey(registry *payment.Registry, orderPaymentTyp
 }
 
 func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, tradeNo string, paid float64, pk string) error {
+	// A9 is confirmed only by strict receipt verification. Never treat
+	// provider callbacks or manual subscription confirmation as A9 proof.
+	if o.PaymentType == a9PaymentType {
+		return infraerrors.Conflict("A9_PAYMENT_NOT_VERIFIED", "A9 requires a verified receipt")
+	}
 	previousStatus := o.Status
 	now := time.Now()
 	grace := now.Add(-paymentGraceMinutes * time.Minute)
@@ -236,6 +242,9 @@ func (s *PaymentService) ExecuteBalanceFulfillment(ctx context.Context, oid int6
 	if err != nil {
 		return infraerrors.NotFound("NOT_FOUND", "order not found")
 	}
+	if o.OrderType != payment.OrderTypeBalance {
+		return infraerrors.BadRequest("INVALID_ORDER_TYPE", "wrong fulfillment target")
+	}
 	if o.Status == OrderStatusCompleted {
 		return nil
 	}
@@ -266,9 +275,9 @@ func (s *PaymentService) acquirePaymentFulfillmentLease(ctx context.Context, o *
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	staleBefore := now.Add(-paymentFulfillmentLeaseDuration)
-	updated, err := s.entClient.PaymentOrder.Update().
+	update := s.entClient.PaymentOrder.Update().
 		Where(
-			paymentorder.IDEQ(o.ID),
+			paymentorder.IDEQ(o.ID), paymentorder.PaymentTypeEQ(o.PaymentType), paymentorder.OrderTypeEQ(o.OrderType),
 			paymentorder.Or(
 				paymentorder.StatusIn(OrderStatusPaid, OrderStatusFailed),
 				paymentorder.And(
@@ -280,8 +289,9 @@ func (s *PaymentService) acquirePaymentFulfillmentLease(ctx context.Context, o *
 		SetStatus(OrderStatusRecharging).
 		SetUpdatedAt(now).
 		ClearFailedAt().
-		ClearFailedReason().
-		Save(ctx)
+		ClearFailedReason()
+	guardA9FulfillmentLease(update, o)
+	updated, err := update.Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("acquire fulfillment lease: %w", err)
 	}
@@ -337,6 +347,14 @@ func resolveRedeemAction(existing *RedeemCode, lookupErr error) redeemAction {
 func (s *PaymentService) doBalance(ctx context.Context, o *dbent.PaymentOrder, lease *paymentFulfillmentLease) error {
 	// Idempotency: check if redeem code already exists (from a previous partial run)
 	existing, lookupErr := s.redeemService.GetByCode(ctx, o.RechargeCode)
+	if lookupErr != nil && !errors.Is(lookupErr, ErrRedeemCodeNotFound) {
+		return fmt.Errorf("check order recharge: %w", lookupErr)
+	}
+	if existing != nil && (existing.Type != RedeemTypeBalance || existing.Value != o.Amount ||
+		existing.Code != o.RechargeCode || (existing.UsedBy != nil && *existing.UsedBy != o.UserID) ||
+		(o.PaymentType == a9PaymentType && existing.IsUsed() && existing.UsedBy == nil)) {
+		return infraerrors.Conflict("RECHARGE_TARGET_MISMATCH", "recharge code does not match this order")
+	}
 	action := resolveRedeemAction(existing, lookupErr)
 
 	switch action {
@@ -503,6 +521,9 @@ func (s *PaymentService) ExecuteSubscriptionFulfillment(ctx context.Context, oid
 	if err != nil {
 		return infraerrors.NotFound("NOT_FOUND", "order not found")
 	}
+	if o.OrderType != payment.OrderTypeSubscription {
+		return infraerrors.BadRequest("INVALID_ORDER_TYPE", "wrong fulfillment target")
+	}
 	if o.Status == OrderStatusCompleted {
 		return nil
 	}
@@ -558,6 +579,15 @@ func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, 
 
 	txCtx := dbent.NewTxContext(ctx, tx)
 	txClient := tx.Client()
+	// The lease is per *order*. Two distinct purchases for the same user and
+	// group must not read one expiry and overwrite one another's renewal.
+	// This transaction lock also works before the first subscription exists.
+	if txClient.Driver().Dialect() == dialect.Postgres {
+		if _, err := txClient.ExecContext(txCtx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
+			fmt.Sprintf("payment:subscription:%d:%d", o.UserID, subscriptionGroup.ID)); err != nil {
+			return fmt.Errorf("lock subscription renewal: %w", err)
+		}
+	}
 	alreadyAssigned, err := hasPaymentSubscriptionAssignmentAudit(txCtx, txClient, o.ID)
 	if err != nil {
 		return fmt.Errorf("check subscription assignment audit: %w", err)

@@ -330,7 +330,7 @@ const agreementGateActive = computed(
 )
 
 const authActionDisabled = computed(
-  () => isLoading.value || !publicSettingsLoaded.value || agreementGateActive.value
+  () => isLoading.value || walletLoading.value || show2FAModal.value || !publicSettingsLoaded.value || agreementGateActive.value
 )
 
 const showOAuthLogin = computed(
@@ -512,6 +512,7 @@ function validateForm(): boolean {
 // ==================== Form Handlers ====================
 
 async function handleLogin(): Promise<void> {
+  if (authActionDisabled.value) return
   // Clear previous error
   errorMessage.value = ''
 
@@ -564,6 +565,7 @@ async function handleLogin(): Promise<void> {
 }
 
 async function handleA9WalletLogin(): Promise<void> {
+  if (authActionDisabled.value || backendModeEnabled.value) return
   walletError.value = ''
   errorMessage.value = ''
   if (loginAgreementEnabled.value && !agreementAccepted.value) {
@@ -575,7 +577,13 @@ async function handleA9WalletLogin(): Promise<void> {
     return
   }
   try {
-    await loginWithWallet()
+    const response = await loginWithWallet()
+    if (isTotp2FARequired(response)) {
+      totpTempToken.value = response.temp_token || ''
+      totpUserEmailMasked.value = response.user_email_masked || ''
+      show2FAModal.value = true
+      return
+    }
     clearAllAffiliateReferralCodes()
     appStore.showSuccess(t('auth.a9WalletLoginSuccess'))
     const redirectTo = (router.currentRoute.value.query.redirect as string) || '/dashboard'
@@ -596,8 +604,8 @@ async function handle2FAVerify(code: string): Promise<void> {
   try {
     await authStore.login2FA(totpTempToken.value, code)
 
-    // Close modal and show success
-    show2FAModal.value = false
+    // Clear the pending challenge after successful verification.
+    handle2FACancel()
     clearAllAffiliateReferralCodes()
     appStore.showSuccess(t('auth.loginSuccess'))
 

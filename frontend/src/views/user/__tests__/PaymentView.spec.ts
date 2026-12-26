@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
+import { a9API } from '@/api/a9'
+import { setSessionAccessToken } from '@/api/authSession'
 import PaymentView from '../PaymentView.vue'
 import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import { formatPaymentAmount } from '@/components/payment/currency'
@@ -643,4 +645,64 @@ describe('PaymentView WeChat JSAPI flow', () => {
     expect(showError).not.toHaveBeenCalled()
     expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toContain('weixin://wxpay/bizpayurl?pr=fallback-native')
   })
+})
+
+
+describe('A9 checkout recovery', () => {
+  it.each(['conflict', 'network timeout', 'missing invoice', 'wrong target', 'same pending order'])(
+    'keeps the original order after %s', async mode => {
+      routeState.path = '/purchase'
+      routeState.query = {}
+      localStorage.clear()
+      setSessionAccessToken('local-test')
+      const wallet = vi.spyOn(a9API, 'wallet').mockResolvedValue({
+        data: { bound: true, wallet: { network: 'mainnet', wallet_raw: 'payer' } },
+      } as any)
+      getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({
+        methods: { a9: checkoutInfoFixture().data.methods.wxpay },
+        a9: { enabled: true, cny_per_a9: '0.1', round_increment_raw: 1, requires_bound_wallet: true },
+      }))
+      showError.mockReset()
+      createOrder.mockReset()
+      if (mode === 'conflict') createOrder.mockRejectedValue({ status: 409, reason: 'A9_ORDER_PENDING' })
+      else if (mode === 'network timeout') createOrder.mockRejectedValue({ status: 0, code: 'NETWORK_TIMEOUT' })
+      else createOrder.mockResolvedValue({
+        order_id: 17, out_trade_no: 'local', payment_type: 'a9',
+        a9_payment: mode === 'missing invoice' ? null : {
+          order_no: 'local', order_type: 'balance', network: 'mainnet', payer_wallet_raw: 'payer',
+          payment_order_id: mode === 'wrong target' ? 18 : 17,
+        },
+      })
+      const wrapper = shallowMount(PaymentView, {
+        global: { stubs: {
+          AppLayout: { template: '<div><slot /></div>' },
+          AmountInput: { template: `<button data-amount @click="$emit('update:modelValue', 10)" />` },
+          A9PaymentDialog: { props: ['show'], template: `<button v-if="show" data-dismiss @click="$emit('close')" />` },
+          Teleport: true, Transition: false,
+        } },
+      })
+      try {
+        await flushPromises()
+        await wrapper.get('[data-amount]').trigger('click')
+        const submit = wrapper.findAll('button').find(b => b.text().includes('payment.createOrder'))!
+        await Promise.all([submit.trigger('click'), submit.trigger('click')])
+        await flushPromises()
+        expect(createOrder).toHaveBeenCalledTimes(1)
+        if (mode === 'same pending order') {
+          await wrapper.get('[data-dismiss]').trigger('click')
+          expect(wrapper.get('[data-testid="reopen-a9-payment"]').text()).toContain('查询')
+        } else {
+          expect(wrapper.find('[data-dismiss]').exists()).toBe(false)
+          expect(showError).toHaveBeenCalledWith(expect.stringContaining('查询本人原单'))
+          if (mode === 'conflict') expect(showError).toHaveBeenCalledWith(expect.stringContaining('已有待核对'))
+        }
+        await submit.trigger('click')
+        await flushPromises()
+        expect(createOrder).toHaveBeenCalledTimes(1)
+        expect(wrapper.find('[data-dismiss]').exists()).toBe(mode === 'same pending order')
+      } finally {
+        wallet.mockRestore()
+        wrapper.unmount()
+      }
+    })
 })

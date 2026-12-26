@@ -82,9 +82,12 @@ func computeA9PriceRaw(priceCNYMinor int64, cnyPerA9 decimal.Decimal, roundIncre
 		return 0, errors.New("invalid A9 pricing inputs")
 	}
 	// priceCNYMinor is CNY fen: raw = fen / 100 / (CNY per A9) * 1e9 = fen * 1e7 / rate.
-	rawExact := decimal.NewFromInt(priceCNYMinor).Mul(decimal.NewFromInt(10_000_000)).Div(cnyPerA9)
+	numerator := decimal.NewFromInt(priceCNYMinor).Mul(decimal.NewFromInt(10_000_000))
 	increment := decimal.NewFromInt(roundIncrementRaw)
-	units := rawExact.Div(increment).Ceil()
+	units, remainder := numerator.QuoRem(cnyPerA9.Mul(increment), 0)
+	if !remainder.IsZero() {
+		units = units.Add(decimal.NewFromInt(1))
+	}
 	raw := units.Mul(increment)
 	if !raw.IsInteger() || !raw.IsPositive() || raw.GreaterThan(decimal.NewFromInt(a9MaxRaw)) {
 		return 0, errors.New("A9 price is outside supported range")
@@ -213,6 +216,7 @@ ON CONFLICT (tenant_id) DO UPDATE SET
 }
 
 type A9PaymentView struct {
+	WalletAttempted   bool    `json:"wallet_attempted"`
 	ID                int64   `json:"id"`
 	ShopOrderID       int64   `json:"shop_order_id,omitempty"`
 	PaymentOrderID    int64   `json:"payment_order_id,omitempty"`
@@ -251,27 +255,28 @@ type A9PreparedPayment struct {
 }
 
 type a9PaymentRecord struct {
-	ID             int64
-	TenantID       int64
-	ShopOrderID    sql.NullInt64
-	PaymentOrderID sql.NullInt64
-	OrderType      string
-	OrderNo        string
-	UserID         int64
-	Network        string
-	JettonMaster   string
-	MerchantWallet string
-	PayerWallet    string
-	PaymentMemo    string
-	AmountA9Raw    int64
-	Status         string
-	TxHash         string
-	TxLT           string
-	PaidAt         sql.NullTime
-	ExpiresAt      time.Time
-	LastCheckedAt  sql.NullTime
-	LastError      string
-	CreatedAt      time.Time
+	WalletAttempted bool
+	ID              int64
+	TenantID        int64
+	ShopOrderID     sql.NullInt64
+	PaymentOrderID  sql.NullInt64
+	OrderType       string
+	OrderNo         string
+	UserID          int64
+	Network         string
+	JettonMaster    string
+	MerchantWallet  string
+	PayerWallet     string
+	PaymentMemo     string
+	AmountA9Raw     int64
+	Status          string
+	TxHash          string
+	TxLT            string
+	PaidAt          sql.NullTime
+	ExpiresAt       time.Time
+	LastCheckedAt   sql.NullTime
+	LastError       string
+	CreatedAt       time.Time
 }
 
 func (r *a9PaymentRecord) view() *A9PaymentView {
@@ -279,7 +284,8 @@ func (r *a9PaymentRecord) view() *A9PaymentView {
 		return nil
 	}
 	v := &A9PaymentView{
-		ID: r.ID, OrderType: r.OrderType, OrderNo: r.OrderNo, Status: r.Status,
+		WalletAttempted: r.WalletAttempted,
+		ID:              r.ID, OrderType: r.OrderType, OrderNo: r.OrderNo, Status: r.Status,
 		AmountA9Raw: r.AmountA9Raw, AmountA9: formatA9Raw(r.AmountA9Raw), Network: r.Network,
 		JettonMasterRaw: r.JettonMaster, JettonMaster: friendlyA9Address(r.JettonMaster),
 		MerchantWalletRaw: r.MerchantWallet, MerchantWallet: friendlyA9Address(r.MerchantWallet),
@@ -302,15 +308,19 @@ func (r *a9PaymentRecord) view() *A9PaymentView {
 
 const a9PaymentSelectColumns = `
 id, tenant_id, shop_order_id, order_no, user_id, network, jetton_master, merchant_wallet,
-payer_wallet, payment_memo, amount_a9_raw, status, COALESCE(tx_hash, ''), COALESCE(tx_lt, ''),
-paid_at, expires_at, last_checked_at, last_error, created_at, payment_order_id, order_type`
+payer_wallet, payment_memo, amount_a9_raw,
+CASE WHEN status='paid' AND quote_cny_minor IS NULL AND (
+ EXISTS(SELECT 1 FROM shop_orders s WHERE s.id=a9_payments.shop_order_id AND s.status='pending')
+ OR EXISTS(SELECT 1 FROM payment_orders p WHERE p.id=a9_payments.payment_order_id AND p.status IN ('PENDING','EXPIRED','PAID','RECHARGING','FAILED'))
+) THEN 'review' ELSE status END, COALESCE(tx_hash, ''), COALESCE(tx_lt, ''),
+paid_at, expires_at, last_checked_at, last_error, created_at, payment_order_id, order_type, (wallet_attempted OR quote_cny_minor IS NULL)`
 
 func scanA9Payment(row interface{ Scan(...any) error }) (*a9PaymentRecord, error) {
 	var r a9PaymentRecord
 	err := row.Scan(&r.ID, &r.TenantID, &r.ShopOrderID, &r.OrderNo, &r.UserID, &r.Network,
 		&r.JettonMaster, &r.MerchantWallet, &r.PayerWallet, &r.PaymentMemo, &r.AmountA9Raw,
 		&r.Status, &r.TxHash, &r.TxLT, &r.PaidAt, &r.ExpiresAt, &r.LastCheckedAt, &r.LastError, &r.CreatedAt,
-		&r.PaymentOrderID, &r.OrderType)
+		&r.PaymentOrderID, &r.OrderType, &r.WalletAttempted)
 	if err != nil {
 		return nil, err
 	}
@@ -379,99 +389,62 @@ func (s *ShopService) createA9PaymentOrder(ctx context.Context, userID, productI
 	if !s.a9.cfg.PaymentReady() {
 		return nil, infraerrors.ServiceUnavailable("A9_PAYMENT_UNAVAILABLE", "A9 payment is not configured")
 	}
-	settings, err := s.loadA9PricingSettings(ctx)
+	payerWallet, err := s.a9PayerWallet(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	if !settings.Enabled {
-		return nil, infraerrors.ServiceUnavailable("A9_PAYMENT_DISABLED", "A9 payment is disabled")
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return nil, err
 	}
-	var priceMinor int64
+	defer tx.Rollback()
+	if err = lockA9Intent(ctx, tx, userID, "shop", productID); err != nil {
+		return nil, err
+	}
+	shopOrderID, orderNo, priceMinor, _, err := createPendingShopOrderTx(ctx, tx, userID, productID, false)
+	if err != nil {
+		return nil, err
+	}
+	// createPendingShopOrderTx already owns the product lock. Count other
+	// reserved A9 units before admitting a new buyer for a finite stock item.
 	var override sql.NullInt64
-	var status string
-	err = s.db.QueryRowContext(ctx, `
-SELECT price_cny_minor, price_a9_override_raw, status
-FROM shop_products WHERE tenant_id = 1 AND id = $1 AND deleted_at IS NULL`, productID).Scan(&priceMinor, &override, &status)
-	if errors.Is(err, sql.ErrNoRows) || status != "published" {
-		return nil, infraerrors.NotFound("SHOP_PRODUCT_NOT_AVAILABLE", "product is not available")
-	}
+	var available bool
+	err = tx.QueryRowContext(ctx, `SELECT price_a9_override_raw,stock_quantity IS NULL OR stock_quantity>(
+   SELECT count(*) FROM shop_orders s JOIN a9_payments a ON a.shop_order_id=s.id
+   WHERE s.tenant_id=1 AND s.product_id=$1 AND s.status='pending' AND a.status<>'cancelled')
+ FROM shop_products WHERE id=$1 AND tenant_id=1`, productID).Scan(&override, &available)
 	if err != nil {
 		return nil, err
 	}
-	priceA9Raw, err := computeA9PriceRaw(priceMinor, settings.CNYPerA9, settings.RoundIncrementRaw)
-	if override.Valid {
-		priceA9Raw = override.Int64
+	if !available {
+		return nil, infraerrors.Conflict("SHOP_PRODUCT_SOLD_OUT", "product is sold out")
 	}
-	if err != nil || priceA9Raw <= 0 || priceA9Raw > a9MaxRaw {
-		return nil, infraerrors.ServiceUnavailable("A9_PRICE_UNAVAILABLE", "A9 price is unavailable for this product")
-	}
-	var payerWallet, bindingNetwork string
-	err = s.db.QueryRowContext(ctx, `SELECT wallet_address, network FROM a9_wallet_bindings WHERE user_id = $1`, userID).Scan(&payerWallet, &bindingNetwork)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, infraerrors.Conflict("A9_WALLET_NOT_BOUND", "connect an A9 wallet before paying with A9")
-	}
-	if err != nil {
-		return nil, err
-	}
-	if bindingNetwork != s.a9.cfg.Network || !a9.SameAddress(payerWallet, payerWallet) {
-		return nil, infraerrors.Conflict("A9_WALLET_NETWORK_MISMATCH", "wallet binding belongs to another network")
-	}
-	shopOrderID, orderNo, _, _, err := s.createPendingShopOrder(ctx, userID, productID, false)
+	priceA9Raw, err := lockedA9Quote(ctx, tx, priceMinor, override)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
 	expiresAt := now.Add(s.a9.cfg.PaymentTTL())
 	memo := "3API:A9:" + orderNo
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		s.abortPendingShopOrder(ctx, shopOrderID, "failed")
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `UPDATE shop_orders SET snapshot_commission_bps = 0, updated_at = NOW() WHERE id = $1`, shopOrderID); err != nil {
-		s.abortPendingShopOrder(ctx, shopOrderID, "failed")
+	if _, err := tx.ExecContext(ctx, `UPDATE shop_orders SET snapshot_commission_bps=0 WHERE id=$1`, shopOrderID); err != nil {
 		return nil, err
 	}
 	record, err := scanA9Payment(tx.QueryRowContext(ctx, `
-INSERT INTO a9_payments (tenant_id, shop_order_id, order_no, user_id, network, jetton_master,
-    merchant_wallet, payer_wallet, payment_memo, amount_a9_raw, expires_at, created_at, updated_at)
-VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+INSERT INTO a9_payments (tenant_id, wallet_attempted, shop_order_id, order_no, user_id, network, jetton_master,
+    merchant_wallet, payer_wallet, payment_memo, amount_a9_raw, expires_at, created_at, updated_at, quote_cny_minor, quote_a9_raw)
+VALUES (1, FALSE, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $9)
 RETURNING `+a9PaymentSelectColumns,
 		shopOrderID, orderNo, userID, s.a9.cfg.Network, s.a9.cfg.JettonMasterRaw,
-		s.a9.cfg.MerchantWalletRaw, payerWallet, memo, priceA9Raw, expiresAt, now))
+		s.a9.cfg.MerchantWalletRaw, payerWallet, memo, priceA9Raw, expiresAt, now, priceMinor))
 	if err != nil {
-		_ = tx.Rollback()
-		s.abortPendingShopOrder(ctx, shopOrderID, "failed")
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		s.abortPendingShopOrder(ctx, shopOrderID, "failed")
 		return nil, err
 	}
 	return &CreateShopOrderResult{
 		ShopOrderID: shopOrderID, OrderNo: orderNo, A9Payment: record.view(),
 	}, nil
-}
-
-// a9PriceForCNY converts a canonical CNY-minor price into A9 raw units using
-// the same pricing anchor and rounding rule as shop products.
-func (s *ShopService) a9PriceForCNY(ctx context.Context, cnyMinor int64) (int64, error) {
-	if !s.a9.cfg.PaymentReady() {
-		return 0, infraerrors.ServiceUnavailable("A9_PAYMENT_UNAVAILABLE", "A9 payment is not configured")
-	}
-	settings, err := s.loadA9PricingSettings(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if !settings.Enabled {
-		return 0, infraerrors.ServiceUnavailable("A9_PAYMENT_DISABLED", "A9 payment is disabled")
-	}
-	raw, err := computeA9PriceRaw(cnyMinor, settings.CNYPerA9, settings.RoundIncrementRaw)
-	if err != nil || raw <= 0 || raw > a9MaxRaw {
-		return 0, infraerrors.ServiceUnavailable("A9_PRICE_UNAVAILABLE", "A9 price is unavailable for this amount")
-	}
-	return raw, nil
 }
 
 func (s *ShopService) a9PayerWallet(ctx context.Context, userID int64) (string, error) {
@@ -494,7 +467,7 @@ func (s *ShopService) a9PayerWallet(ctx context.Context, userID int64) (string, 
 // strict-finality reconciler as shop A9 payments.
 func (s *ShopService) createA9PaymentForPaymentOrder(
 	ctx context.Context,
-	paymentOrderID int64,
+	tx a9CheckoutTx, cnyMinor int64, paymentOrderID int64,
 	orderNo string,
 	userID int64,
 	orderType string,
@@ -512,14 +485,25 @@ func (s *ShopService) createA9PaymentForPaymentOrder(
 		return nil, infraerrors.ServiceUnavailable("A9_PAYMENT_UNAVAILABLE", "A9 payment is not configured")
 	}
 	memo := "3API:A9:" + orderNo
-	record, err := scanA9Payment(s.db.QueryRowContext(ctx, `
-INSERT INTO a9_payments (tenant_id, payment_order_id, order_no, user_id, network,
+	rows, err := tx.QueryContext(ctx, `
+INSERT INTO a9_payments (tenant_id, wallet_attempted, payment_order_id, order_no, user_id, network,
     jetton_master, merchant_wallet, payer_wallet, payment_memo, amount_a9_raw,
-    order_type, expires_at, created_at, updated_at)
-VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
+    order_type, expires_at, created_at, updated_at,quote_cny_minor,quote_a9_raw)
+VALUES (1, FALSE, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12,$13,$9)
 RETURNING `+a9PaymentSelectColumns,
 		paymentOrderID, orderNo, userID, s.a9.cfg.Network, s.a9.cfg.JettonMasterRaw,
-		s.a9.cfg.MerchantWalletRaw, payerWallet, memo, amountA9Raw, orderType, expiresAt, now))
+		s.a9.cfg.MerchantWalletRaw, payerWallet, memo, amountA9Raw, orderType, expiresAt, now, cnyMinor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if rows.Err() != nil {
+			return nil, rows.Err()
+		}
+		return nil, sql.ErrNoRows
+	}
+	record, err := scanA9Payment(rows)
 	if err != nil {
 		return nil, err
 	}
@@ -527,6 +511,9 @@ RETURNING `+a9PaymentSelectColumns,
 }
 
 func (s *ShopService) GetA9Payment(ctx context.Context, userID, paymentID int64) (*A9PaymentView, error) {
+	if userID <= 0 {
+		return nil, infraerrors.Forbidden("FORBIDDEN", "owner required")
+	}
 	record, err := s.loadA9Payment(ctx, paymentID, userID)
 	if err != nil {
 		return nil, err
@@ -549,13 +536,76 @@ WHERE payment_order_id = $1 AND user_id = $2`, paymentOrderID, userID))
 	return record.view(), nil
 }
 
+// Consume the single wallet attempt after all external lookups and before
+// returning any payload. A lost response is ambiguous and never frees the slot.
+// The binding and the entire immutable payment instruction must still match.
+const a9ConsumeAttemptSQL = `
+UPDATE a9_payments a SET wallet_attempted=TRUE, updated_at=clock_timestamp()
+WHERE a.id=$1 AND a.user_id=$2 AND a.tenant_id=1 AND a.status='pending'
+  AND NOT a.wallet_attempted AND a.tx_hash IS NULL
+  AND a.quote_a9_raw=a.amount_a9_raw AND a.quote_cny_minor>0
+  AND EXISTS (SELECT 1 FROM a9_payment_settings WHERE tenant_id=1 AND enabled FOR SHARE)
+  AND a.expires_at>clock_timestamp() AND to_timestamp($3)>clock_timestamp()
+  AND a.expires_at>=to_timestamp($3)
+  AND a.network=$4 AND a.payer_wallet=$5 AND a.jetton_master=$6
+  AND a.merchant_wallet=$7 AND a.amount_a9_raw=$8 AND a.payment_memo=$9
+  AND EXISTS (
+      SELECT 1 FROM a9_wallet_bindings b
+      WHERE b.user_id=a.user_id AND b.network=a.network AND b.wallet_address=a.payer_wallet
+  )
+  AND (
+      (a.order_type='shop' AND EXISTS (
+          SELECT 1 FROM shop_orders s
+          WHERE s.id=a.shop_order_id AND s.tenant_id=a.tenant_id
+            AND s.user_id=a.user_id AND s.order_no=a.order_no
+            AND s.snapshot_price_cny_minor=a.quote_cny_minor AND s.status='pending' AND s.payment_order_id IS NULL
+      ))
+      OR (a.order_type IN ('balance','subscription') AND EXISTS (
+          SELECT 1 FROM payment_orders p
+          WHERE p.id=a.payment_order_id AND p.payment_type='a9' AND p.order_type=a.order_type
+            AND p.user_id=a.user_id AND p.out_trade_no=a.order_no AND p.status='PENDING' AND p.pay_amount*100=a.quote_cny_minor
+      ))
+  )`
+
+func (s *ShopService) consumeA9WalletAttempt(ctx context.Context, userID int64, r *a9PaymentRecord, validUntil int64) error {
+	if r.OrderType != payment.OrderTypeShop && !s.a9.cfg.UnifiedCheckoutEnabled {
+		return infraerrors.ServiceUnavailable("A9_UNIFIED_PAUSED", "A9 recharge and subscription checkout is paused")
+	}
+	result, err := s.db.ExecContext(ctx, a9ConsumeAttemptSQL, r.ID, userID, validUntil,
+		r.Network, r.PayerWallet, r.JettonMaster, r.MerchantWallet, r.AmountA9Raw, r.PaymentMemo)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return infraerrors.Conflict("A9_PAYMENT_ALREADY_PREPARED", "wallet attempt unavailable; check the original payment")
+	}
+	return nil
+}
+
 func (s *ShopService) PrepareA9Payment(ctx context.Context, userID, paymentID int64) (*A9PreparedPayment, error) {
-	if s.a9.client == nil {
-		return nil, infraerrors.ServiceUnavailable("A9_CHAIN_UNAVAILABLE", "TON chain service is not configured")
+	if userID <= 0 {
+		return nil, infraerrors.Forbidden("FORBIDDEN", "an authenticated wallet owner is required")
 	}
 	record, err := s.loadA9Payment(ctx, paymentID, userID)
 	if err != nil {
 		return nil, err
+	}
+	// Existing receipts, status queries, and settlement must still work while paused.
+	if record.OrderType != payment.OrderTypeShop && !s.a9.cfg.UnifiedCheckoutEnabled {
+		return nil, infraerrors.ServiceUnavailable("A9_UNIFIED_PAUSED", "A9 recharge and subscription checkout is paused")
+	}
+	if record.WalletAttempted {
+		return nil, infraerrors.Conflict("A9_PAYMENT_ALREADY_PREPARED", "wallet attempt unavailable; check the original payment")
+	}
+	if !s.a9.cfg.PaymentReady() {
+		return nil, infraerrors.ServiceUnavailable("A9_PAYMENT_DISABLED", "A9 payment is disabled")
+	}
+	if s.a9.client == nil {
+		return nil, infraerrors.ServiceUnavailable("A9_CHAIN_UNAVAILABLE", "TON chain service is not configured")
 	}
 	now := time.Now()
 	if record.Status != "pending" || !record.ExpiresAt.After(now) {
@@ -564,7 +614,7 @@ func (s *ShopService) PrepareA9Payment(ctx context.Context, userID, paymentID in
 	if record.Network != s.a9.cfg.Network ||
 		!a9.SameAddress(record.JettonMaster, s.a9.cfg.JettonMasterRaw) ||
 		!a9.SameAddress(record.MerchantWallet, s.a9.cfg.MerchantWalletRaw) {
-		return nil, infraerrors.Conflict("A9_PAYMENT_CONFIG_MISMATCH", "A9 payment configuration changed; create a new order")
+		return nil, infraerrors.Conflict("A9_PAYMENT_CONFIG_MISMATCH", "A9 payment configuration changed; check the original order with support")
 	}
 	wallet, err := s.a9.client.JettonWalletAddress(ctx, record.PayerWallet, record.JettonMaster)
 	if errors.Is(err, a9.ErrJettonWalletNotFound) {
@@ -585,6 +635,9 @@ func (s *ShopService) PrepareA9Payment(ctx context.Context, userID, paymentID in
 	}
 	if validUntil.Unix() <= now.Unix() {
 		return nil, infraerrors.Conflict("A9_PAYMENT_EXPIRED", "A9 payment is no longer payable")
+	}
+	if err := s.consumeA9WalletAttempt(ctx, userID, record, validUntil.Unix()); err != nil {
+		return nil, err
 	}
 	transferWallet := friendlyA9Address(wallet)
 	return &A9PreparedPayment{
@@ -625,10 +678,8 @@ func matchA9Transfer(record *a9PaymentRecord, tr a9.JettonTransfer) a9TransferOu
 	if err != nil || amount != uint64(record.AmountA9Raw) {
 		return a9TransferOutcome{ReviewReason: "A9_AMOUNT_MISMATCH"}
 	}
-	if tr.TransactionNow > record.ExpiresAt.Unix()+120 {
-		return a9TransferOutcome{ReviewReason: "A9_PAYMENT_LATE"}
-	}
-	if record.Status != "pending" && record.Status != "expired" {
+
+	if record.Status != "pending" && record.Status != "expired" && record.Status != "cancelled" {
 		return a9TransferOutcome{}
 	}
 	hash, err := tr.HashHex()
@@ -638,10 +689,17 @@ func matchA9Transfer(record *a9PaymentRecord, tr a9.JettonTransfer) a9TransferOu
 	if _, err := strconv.ParseUint(tr.TransactionLT, 10, 64); err != nil {
 		return a9TransferOutcome{}
 	}
-	return a9TransferOutcome{Matched: true, TxHash: hash, TxLT: tr.TransactionLT, TxTime: tr.TransactionNow}
+	out := a9TransferOutcome{Matched: true, TxHash: hash, TxLT: tr.TransactionLT, TxTime: tr.TransactionNow}
+	if tr.TransactionNow > record.ExpiresAt.Unix()+120 {
+		out.ReviewReason = "A9_PAYMENT_LATE"
+	}
+	return out
 }
 
 func (s *ShopService) VerifyA9Payment(ctx context.Context, userID, paymentID int64) (*A9PaymentView, error) {
+	if userID <= 0 {
+		return nil, infraerrors.Forbidden("FORBIDDEN", "owner required")
+	}
 	record, err := s.loadA9Payment(ctx, paymentID, userID)
 	if err != nil {
 		return nil, err
@@ -661,18 +719,35 @@ func (s *ShopService) markA9Checked(ctx context.Context, id int64, status, lastE
 	_, _ = s.db.ExecContext(ctx, `UPDATE a9_payments SET status=$2, last_checked_at=$3, last_error=$4, updated_at=$3 WHERE id=$1 AND status IN ('pending','expired')`, id, status, now, lastError)
 }
 
+// If cancellation won the race, retain the verified receipt for manual
+// reconciliation. Never reactivate or deliver a cancelled order automatically.
+const a9SettleSQL = `
+UPDATE a9_payments SET
+    status=CASE WHEN status='cancelled' OR quote_cny_minor IS NULL THEN 'review' ELSE 'paid' END,
+    tx_hash=$2, tx_lt=$3, paid_at=$4,
+    recipient_tx_hash=$6, message_hash=$7, trace_id=$8, mc_block_seqno=$9,
+    verification_version=$10, last_checked_at=NULL, next_reconcile_at=NULL,
+    last_error=CASE WHEN status='cancelled' THEN 'A9_VERIFIED_AFTER_CANCELLATION' WHEN quote_cny_minor IS NULL THEN 'A9_QUOTE_REVIEW' ELSE '' END,
+    updated_at=$5
+WHERE id=$1 AND status IN ('pending','expired','cancelled') AND tx_hash IS NULL
+RETURNING ` + a9PaymentSelectColumns
+
+// Late transfers still need strict proof. Keep the complete receipt for
+// manual review without making it eligible for automatic fulfillment.
+const a9SettleLateSQL = `
+UPDATE a9_payments SET status='review', tx_hash=$2, tx_lt=$3, paid_at=$4,
+    recipient_tx_hash=$6, message_hash=$7, trace_id=$8, mc_block_seqno=$9,
+    verification_version=$10, last_checked_at=$5,
+    last_error='A9_PAYMENT_LATE', updated_at=$5
+WHERE id=$1 AND status IN ('pending','expired','cancelled') AND tx_hash IS NULL
+RETURNING ` + a9PaymentSelectColumns
+
 func (s *ShopService) reconcileA9Payment(ctx context.Context, record *a9PaymentRecord, now time.Time) (*a9PaymentRecord, error) {
 	if record.Status == "paid" {
-		if record.OrderType != payment.OrderTypeShop && record.LastError != "" {
-			return s.retryPaidA9Payment(ctx, record, now)
-		}
-		return record, nil
+		return s.retryPaidA9Payment(ctx, record)
 	}
-	if record.Status == "review" || record.Status == "cancelled" {
+	if record.Status == "review" {
 		return record, nil
-	}
-	if record.Status == "expired" && now.After(record.ExpiresAt.Add(a9PaymentExpiredGrace)) {
-		return s.cancelExpiredA9Payment(ctx, record, now)
 	}
 	if s.a9.client == nil {
 		return nil, infraerrors.ServiceUnavailable("A9_CHAIN_UNAVAILABLE", "TON chain service is not configured")
@@ -746,48 +821,43 @@ func (s *ShopService) reconcileA9Payment(ctx context.Context, record *a9PaymentR
 			s.markA9Checked(ctx, record.ID, "", "A9_FINALITY_UNAVAILABLE", now)
 			return nil, infraerrors.ServiceUnavailable("A9_CHAIN_UNAVAILABLE", "TON chain finality service is temporarily unavailable")
 		}
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = tx.Rollback() }()
 		paidAt := time.Unix(receipt.VerifiedAt.Unix(), 0)
 		if candidateTime := matched.TxTime; candidateTime > 0 {
 			paidAt = time.Unix(candidateTime, 0)
 		}
-		result, err := tx.ExecContext(ctx, `
-UPDATE a9_payments SET status='paid', tx_hash=$2, tx_lt=$3, paid_at=$4,
-    recipient_tx_hash=$6, message_hash=$7, trace_id=$8, mc_block_seqno=$9,
-    verification_version=$10, last_checked_at=$5, last_error='', updated_at=$5
-WHERE id=$1 AND status IN ('pending','expired') AND tx_hash IS NULL`,
-			record.ID, receipt.SenderTxHash, receipt.SenderLT, paidAt, now,
-			receipt.RecipientTxHash, receipt.MessageHash, receipt.TraceID, receipt.MCBlockSeqno, receipt.VerificationVer)
-		if err != nil {
-			_ = tx.Rollback()
-			slog.Error("A9 payment settlement update failed", "payment_id", record.ID, "tx_hash", receipt.SenderTxHash, "error", err)
-			return nil, err
+		// A single autocommitted receipt update is the durable handoff.
+		// If the response is lost, the reconciler finds the unfinished target.
+		settlement := a9SettleSQL
+		if matched.ReviewReason == "A9_PAYMENT_LATE" {
+			settlement = a9SettleLateSQL
 		}
-		if affected, _ := result.RowsAffected(); affected != 1 {
-			_ = tx.Rollback()
+		settled, err := scanA9Payment(s.db.QueryRowContext(ctx, settlement,
+			record.ID, receipt.SenderTxHash, receipt.SenderLT, paidAt, now,
+			receipt.RecipientTxHash, receipt.MessageHash, receipt.TraceID, receipt.MCBlockSeqno, receipt.VerificationVer))
+		if errors.Is(err, sql.ErrNoRows) {
 			return s.loadA9Payment(ctx, record.ID, 0)
 		}
-		if err := tx.Commit(); err != nil {
+		if err != nil {
+			slog.Error("A9 payment settlement update failed", "payment_id", record.ID, "error", err)
 			return nil, err
 		}
-		// Fulfilment is an idempotent transaction. If it fails (for example stock
-		// raced out or a balance credit error), the receipt stays paid and is
-		// retried by the A9 reconciler for unified payment orders.
-		if err := s.fulfillPaidA9Payment(ctx, record, receipt.SenderTxHash); err != nil {
-			slog.Error("A9 paid order fulfilment failed", "payment_id", record.ID, "order_type", record.OrderType, "error", err)
-			_, _ = s.db.ExecContext(ctx, `UPDATE a9_payments SET last_error=$2, last_checked_at=$3, updated_at=$3 WHERE id=$1`, record.ID, a9FulfillmentErrorPrefix+err.Error(), now)
+		if settled.Status != "paid" {
+			return settled, nil
 		}
-		return s.loadA9Payment(ctx, record.ID, 0)
+		return s.retryPaidA9Payment(ctx, settled)
+	}
+	if record.Status == "cancelled" {
+		return record, nil
 	}
 	if reviewReason != "" {
 		s.markA9Checked(ctx, record.ID, "review", reviewReason, now)
 		return s.loadA9Payment(ctx, record.ID, 0)
 	}
 	if now.After(record.ExpiresAt) && scanComplete {
+		// A grace deadline alone is not evidence of a complete final scan.
+		if record.Status == "expired" && now.After(record.ExpiresAt.Add(a9PaymentExpiredGrace)) {
+			return s.cancelExpiredA9Payment(ctx, record, now)
+		}
 		s.markA9Checked(ctx, record.ID, "expired", "", now)
 		return s.loadA9Payment(ctx, record.ID, 0)
 	}
@@ -800,7 +870,7 @@ func (s *ShopService) fulfillPaidA9Payment(ctx context.Context, record *a9Paymen
 		if !record.ShopOrderID.Valid {
 			return errors.New("A9 shop invoice has no shop_order_id")
 		}
-		return s.FulfillWalletPaidOrder(ctx, record.ShopOrderID.Int64)
+		return s.fulfillVerifiedA9ShopOrder(ctx, record, txHash)
 	}
 	if !record.PaymentOrderID.Valid || s.paymentService == nil {
 		return errors.New("A9 payment order fulfilment is unavailable")
@@ -808,44 +878,121 @@ func (s *ShopService) fulfillPaidA9Payment(ctx context.Context, record *a9Paymen
 	return s.paymentService.CompleteA9Payment(ctx, record.PaymentOrderID.Int64, record.ID, txHash)
 }
 
-func (s *ShopService) retryPaidA9Payment(ctx context.Context, record *a9PaymentRecord, now time.Time) (*a9PaymentRecord, error) {
-	if err := s.fulfillPaidA9Payment(ctx, record, record.TxHash); err != nil {
-		slog.Error("A9 paid payment-order retry failed", "payment_id", record.ID, "order_type", record.OrderType, "error", err)
-		_, _ = s.db.ExecContext(ctx, `UPDATE a9_payments SET last_error=$2, last_checked_at=$3, updated_at=$3 WHERE id=$1 AND status='paid'`, record.ID, a9FulfillmentErrorPrefix+err.Error(), now)
+// A strict receipt plus an unfinished, matching business order is the work
+// item. last_error is diagnostic only: a crash can occur before writing it.
+// For a virtual good, status='paid' is the handoff to manual delivery and
+// must never reapply commission or inventory changes.
+const a9PaidDueSQL = `
+a.status='paid' AND a.tenant_id=1 AND a.verification_version=2
+AND a.tx_hash IS NOT NULL AND a.tx_lt IS NOT NULL AND a.paid_at IS NOT NULL
+AND a.recipient_tx_hash IS NOT NULL AND a.message_hash IS NOT NULL
+AND a.trace_id IS NOT NULL AND a.mc_block_seqno>0 AND a.amount_a9_raw>0
+AND a.quote_a9_raw=a.amount_a9_raw AND a.quote_cny_minor>0
+AND (a.last_checked_at IS NULL OR a.last_checked_at < NOW() - INTERVAL '1 minute')
+AND (
+    (a.order_type='shop' AND EXISTS (
+        SELECT 1 FROM shop_orders s
+        WHERE s.id=a.shop_order_id AND s.tenant_id=a.tenant_id AND s.user_id=a.user_id
+          AND s.order_no=a.order_no AND s.payment_order_id IS NULL
+          AND s.status='pending' AND s.fulfillment_status='pending'
+    ))
+    OR (a.order_type IN ('balance','subscription') AND EXISTS (
+        SELECT 1 FROM payment_orders p
+        WHERE p.id=a.payment_order_id AND p.user_id=a.user_id AND p.out_trade_no=a.order_no
+          AND p.payment_type='a9' AND p.order_type=a.order_type
+          AND ((p.status IN ('PENDING','EXPIRED') AND COALESCE(p.payment_trade_no,'')='')
+              OR (p.status IN ('PAID','RECHARGING','FAILED') AND p.payment_trade_no=a.tx_hash))
+    ))
+)`
+
+const a9ClaimPaidSQL = `
+UPDATE a9_payments a SET last_checked_at=clock_timestamp()
+WHERE a.id=$1 AND a.tx_hash=$2 AND ` + a9PaidDueSQL + `
+RETURNING last_checked_at`
+
+func (s *ShopService) retryPaidA9Payment(ctx context.Context, record *a9PaymentRecord) (*a9PaymentRecord, error) {
+	// Throttle concurrent verify calls. The downstream transaction/lease is
+	// still the final authority for granting stock, credit or a subscription.
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	var claim time.Time
+	err := s.db.QueryRowContext(ctx, a9ClaimPaidSQL, record.ID, record.TxHash).Scan(&claim)
+	if errors.Is(err, sql.ErrNoRows) {
 		return s.loadA9Payment(ctx, record.ID, 0)
 	}
-	_, _ = s.db.ExecContext(ctx, `UPDATE a9_payments SET last_error='', last_checked_at=$2, updated_at=$2 WHERE id=$1 AND status='paid'`, record.ID, now)
+	if err != nil {
+		return nil, err
+	}
+	lastError := ""
+	if err := s.fulfillPaidA9Payment(ctx, record, record.TxHash); err != nil {
+		slog.Error("A9 paid order fulfilment failed", "payment_id", record.ID, "order_type", record.OrderType, "error", err)
+		lastError = a9FulfillmentErrorPrefix + err.Error()
+	}
+	if _, err := s.db.ExecContext(ctx, `
+UPDATE a9_payments SET last_error=$4, updated_at=clock_timestamp()
+WHERE id=$1 AND tx_hash=$2 AND last_checked_at=$3 AND status='paid'`,
+		record.ID, record.TxHash, claim, lastError); err != nil {
+		return nil, err
+	}
 	return s.loadA9Payment(ctx, record.ID, 0)
 }
 
-// cancelExpiredA9Payment closes the shop order after the late-payment grace
-// window. No wallet balance was reserved for A9 orders, so there is no refund.
+const a9CancelInvoiceSQL = `
+UPDATE a9_payments SET status='cancelled', last_checked_at=$2, last_error='', updated_at=$2
+WHERE id=$1 AND tenant_id=1 AND status='expired' AND tx_hash IS NULL
+  AND expires_at < $2::timestamptz - INTERVAL '24 hours'`
+
+const a9CancelShopSQL = `
+UPDATE shop_orders SET status='cancelled', updated_at=$2
+WHERE id=$1 AND tenant_id=1 AND status='pending' AND user_id=$3 AND order_no=$4
+  AND fulfillment_status='pending' AND payment_order_id IS NULL`
+
+// The ordinary payment expiry worker can already have made this transition.
+const a9ExpireOrderSQL = `
+UPDATE payment_orders SET status='EXPIRED', updated_at=$2
+WHERE id=$1 AND user_id=$3 AND out_trade_no=$4 AND order_type=$5 AND payment_type='a9'
+  AND status IN ('PENDING','EXPIRED') AND COALESCE(payment_trade_no,'')=''`
+
+// Close both records or neither. Never close a business order when a
+// concurrent verifier already settled its A9 invoice.
 func (s *ShopService) cancelExpiredA9Payment(ctx context.Context, record *a9PaymentRecord, now time.Time) (*a9PaymentRecord, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `
-UPDATE a9_payments SET status='cancelled', last_checked_at=$2, last_error='',
-    updated_at=$2 WHERE id=$1 AND status='expired'`, record.ID, now); err != nil {
+	result, err := tx.ExecContext(ctx, a9CancelInvoiceSQL, record.ID, now)
+	if err != nil {
 		return nil, err
 	}
-	if record.OrderType == payment.OrderTypeShop {
-		if !record.ShopOrderID.Valid {
-			return nil, errors.New("A9 shop invoice has no shop_order_id")
-		}
-		if _, err := tx.ExecContext(ctx, `
-UPDATE shop_orders SET status='cancelled', updated_at=$2
-WHERE id=$1 AND status='pending'`, record.ShopOrderID.Int64, now); err != nil {
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if affected != 1 {
+		if err := tx.Rollback(); err != nil {
 			return nil, err
 		}
-	} else if record.PaymentOrderID.Valid {
-		if _, err := tx.ExecContext(ctx, `
-UPDATE payment_orders SET status=$3, updated_at=$2
-WHERE id=$1 AND status=$4`, record.PaymentOrderID.Int64, now, payment.OrderStatusExpired, payment.OrderStatusPending); err != nil {
-			return nil, err
-		}
+		return s.loadA9Payment(ctx, record.ID, 0)
+	}
+	switch {
+	case record.OrderType == payment.OrderTypeShop && record.ShopOrderID.Valid && !record.PaymentOrderID.Valid:
+		result, err = tx.ExecContext(ctx, a9CancelShopSQL, record.ShopOrderID.Int64, now, record.UserID, record.OrderNo)
+	case (record.OrderType == payment.OrderTypeBalance || record.OrderType == payment.OrderTypeSubscription) &&
+		record.PaymentOrderID.Valid && !record.ShopOrderID.Valid:
+		result, err = tx.ExecContext(ctx, a9ExpireOrderSQL, record.PaymentOrderID.Int64, now, record.UserID, record.OrderNo, record.OrderType)
+	default:
+		return nil, errors.New("A9 invoice target mismatch")
+	}
+	if err != nil {
+		return nil, err
+	}
+	affected, err = result.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if affected != 1 {
+		return nil, infraerrors.Conflict("A9_TARGET_STATUS_CONFLICT", "order cannot be closed with this invoice")
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -853,36 +1000,96 @@ WHERE id=$1 AND status=$4`, record.PaymentOrderID.Int64, now, payment.OrderStatu
 	return s.loadA9Payment(ctx, record.ID, 0)
 }
 
+// Reserve the next scan in the same statement that selects the batch.
+// A failed or interrupted lookup cannot permanently pin the first 25 IDs.
+// This is a scheduling hint only; receipt CAS and order locks guard effects.
+const a9ReconcileBatchSQL = `
+WITH due AS (
+    SELECT a.id FROM a9_payments a
+    WHERE a.status IN ('pending','expired','paid','cancelled')
+      AND COALESCE(a.next_reconcile_at,a.created_at) <= NOW()
+      AND ((a.status='cancelled' AND a.tx_hash IS NULL) OR a.status='pending'
+          OR (a.status='expired' AND (a.last_checked_at IS NULL
+              OR a.last_checked_at < NOW() - INTERVAL '1 minute'))
+          OR (` + a9PaidDueSQL + `))
+    ORDER BY COALESCE(a.next_reconcile_at,a.created_at), a.id
+    LIMIT 25 FOR UPDATE OF a SKIP LOCKED
+)
+UPDATE a9_payments a SET next_reconcile_at=NOW()+INTERVAL '15 seconds'
+FROM due WHERE a.id=due.id RETURNING a.id, a.next_reconcile_at`
+
+// Lease only the next job, not 25 slow lookups in advance. A second
+// instance cannot rotate a long tail without ever starting that work.
+var a9NextJobSQL = strings.Replace(a9ReconcileBatchSQL, "LIMIT 25", "LIMIT 1", 1)
+
+// Keep four out of every five slots available to open payments and paid
+// handoffs. The fifth always uses the original oldest-first queue so late
+// receipts are not starved. A vacant priority slot is never wasted.
+var a9CurrentJobSQL = strings.Replace(a9NextJobSQL,
+	"WHERE a.status IN ('pending','expired','paid','cancelled')",
+	"WHERE a.status IN ('pending','paid')", 1)
+
+func (s *ShopService) reserveA9Job(ctx context.Context, slot int) (id int64, due time.Time, err error) {
+	if slot%5 != 4 {
+		err = s.db.QueryRowContext(ctx, a9CurrentJobSQL).Scan(&id, &due)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return
+		}
+	}
+	err = s.db.QueryRowContext(ctx, a9NextJobSQL).Scan(&id, &due)
+	return
+}
+
 func (s *ShopService) reconcileA9Payments(ctx context.Context) {
-	rows, err := s.db.QueryContext(ctx, `
-SELECT id FROM a9_payments
-WHERE status = 'pending'
-   OR (status = 'expired' AND expires_at > NOW() - INTERVAL '24 hours'
-       AND (last_checked_at IS NULL OR last_checked_at < NOW() - INTERVAL '1 minute'))
-   OR (status = 'expired' AND expires_at <= NOW() - INTERVAL '24 hours')
-   OR (status = 'paid' AND order_type <> 'shop' AND last_error <> ''
-       AND (last_checked_at IS NULL OR last_checked_at < NOW() - INTERVAL '15 seconds'))
-ORDER BY id LIMIT 25`)
-	if err != nil {
-		slog.Warn("A9 payment reconciliation query failed", "error", err)
+	for slot := range 25 {
+		if ctx.Err() != nil {
+			return
+		}
+		id, due, err := s.reserveA9Job(ctx, slot)
+		if errors.Is(err, sql.ErrNoRows) {
+			return
+		}
+		if err != nil {
+			slog.Warn("A9 payment reconciliation query failed", "error", err)
+			return
+		}
+		s.reconcileScheduledA9Payment(ctx, id, due)
+	}
+}
+
+// Each reservation must win a second compare-and-swap immediately before
+// work starts. Slow earlier items must not let a stale batch steal a later
+// pick from a new worker. The active window outlasts the per-item timeout.
+const a9BeginScanSQL = `
+UPDATE a9_payments SET next_reconcile_at=clock_timestamp()+INTERVAL '35 seconds'
+WHERE id=$1 AND next_reconcile_at=$2 AND status IN ('pending','expired','paid','cancelled')
+RETURNING next_reconcile_at`
+
+func (s *ShopService) reconcileScheduledA9Payment(ctx context.Context, id int64, reservation time.Time) {
+	callCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	var activeUntil time.Time
+	err := s.db.QueryRowContext(callCtx, a9BeginScanSQL, id, reservation).Scan(&activeUntil)
+	if errors.Is(err, sql.ErrNoRows) {
 		return
 	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err == nil {
-			ids = append(ids, id)
-		}
+	if err != nil {
+		slog.Warn("A9 scan claim failed", "payment_id", id, "error", err)
+		return
 	}
-	_ = rows.Close()
-	for _, id := range ids {
-		record, err := s.loadA9Payment(ctx, id, 0)
-		if err != nil {
-			continue
-		}
-		callCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-		_, _ = s.reconcileA9Payment(callCtx, record, time.Now())
-		cancel()
+	record, err := s.loadA9Payment(callCtx, id, 0)
+	if err == nil {
+		_, err = s.reconcileA9Payment(callCtx, record, time.Now())
+	}
+	if err != nil {
+		slog.Warn("A9 scan failed", "payment_id", id, "error", err)
+		return
+	}
+	// Never release a later worker's reservation. A timeout needs no cleanup.
+	if _, err := s.db.ExecContext(callCtx, `
+UPDATE a9_payments SET next_reconcile_at=CASE WHEN status='cancelled' THEN NOW()+INTERVAL '1 hour' ELSE LEAST(next_reconcile_at,NOW()+INTERVAL '15 seconds') END
+WHERE id=$1 AND next_reconcile_at=$2`, id, activeUntil); err != nil {
+		slog.Warn("A9 scan reschedule failed", "payment_id", id, "error", err)
 	}
 }
 

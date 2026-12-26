@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/paymentauditlog"
@@ -18,6 +19,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/paymentproviderinstance"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/internal/payment/provider"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/creditctx"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/servertiming"
 )
@@ -205,14 +207,33 @@ func (s *PaymentService) validateRefundRequest(ctx context.Context, oid, uid int
 	return o, nil
 }
 
+// A pending audit is unique per order. After a failed provider query it
+// still identifies the previous attempt and must not be reused for a new one.
+func (s *PaymentService) checkRefundRetry(ctx context.Context, order *dbent.PaymentOrder) error {
+	if order.Status != OrderStatusRefundFailed {
+		return nil
+	}
+	found, err := s.entClient.PaymentAuditLog.Query().Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(order.ID, 10)), paymentauditlog.ActionEQ("REFUND_PENDING")).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if found {
+		return infraerrors.Conflict("REFUND_REVIEW_REQUIRED", "review the previous refund with the provider before retrying")
+	}
+	return nil
+}
+
 func (s *PaymentService) PrepareRefund(ctx context.Context, oid int64, amt float64, reason string, force, deduct bool) (*RefundPlan, *RefundResult, error) {
 	o, err := s.entClient.PaymentOrder.Get(ctx, oid)
 	if err != nil {
 		return nil, nil, infraerrors.NotFound("NOT_FOUND", "order not found")
 	}
-	ok := []string{OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundPending, OrderStatusRefundFailed}
+	ok := []string{OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed}
 	if !psSliceContains(ok, o.Status) {
 		return nil, nil, infraerrors.BadRequest("INVALID_STATUS", "order status does not allow refund")
+	}
+	if err := s.checkRefundRetry(ctx, o); err != nil {
+		return nil, nil, err
 	}
 	// Check provider instance allows admin refund
 	inst, instErr := s.getRefundOrderProviderInstance(ctx, o)
@@ -281,7 +302,13 @@ func (s *PaymentService) prepDeduct(ctx context.Context, o *dbent.PaymentOrder, 
 }
 
 func (s *PaymentService) ExecuteRefund(ctx context.Context, p *RefundPlan) (*RefundResult, error) {
-	c, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusIn(OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundPending, OrderStatusRefundFailed)).SetStatus(OrderStatusRefunding).Save(ctx)
+	if p == nil || p.Order == nil || p.OrderID != p.Order.ID {
+		return nil, infraerrors.Conflict("CONFLICT", "missing refund order revision")
+	}
+	if err := s.checkRefundRetry(ctx, p.Order); err != nil {
+		return nil, err
+	}
+	c, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(p.OrderID), paymentorder.StatusEQ(p.Order.Status), refundRevision(p.Order.UpdatedAt), paymentorder.StatusIn(OrderStatusCompleted, OrderStatusRefundRequested, OrderStatusRefundFailed)).SetStatus(OrderStatusRefunding).Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("lock: %w", err)
 	}
@@ -419,7 +446,10 @@ func (s *PaymentService) QueryAndFinalizeRefund(ctx context.Context, oid int64) 
 		return nil, infraerrors.BadRequest("REFUND_QUERY_UNSUPPORTED", "this payment provider does not support refund status query; please verify manually")
 	}
 
-	pendingDetail := s.latestRefundPendingDetail(ctx, oid)
+	pendingDetail, err := s.latestRefundPendingDetail(ctx, oid)
+	if err != nil {
+		return nil, err
+	}
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
 	resp, err := queryProvider.QueryRefund(ctx, payment.RefundQueryRequest{
 		TradeNo:  o.PaymentTradeNo,
@@ -431,31 +461,116 @@ func (s *PaymentService) QueryAndFinalizeRefund(ctx context.Context, oid int64) 
 	if err != nil {
 		return nil, fmt.Errorf("query refund: %w", err)
 	}
-	if err := validateRefundProviderResponse(resp); err != nil {
-		return s.finalizeRefundFailed(ctx, o, err)
+	if pendingDetail.RefundID != "" && refundResponseID(resp) != pendingDetail.RefundID {
+		return nil, infraerrors.Conflict("REFUND_ID_MISMATCH", "refund response requires manual review")
 	}
-
-	plan := s.refundFinalizePlan(o)
-	if !pendingDetail.DeductionRollbackOK {
-		plan.BalanceToDeduct = 0
-		plan.SubDaysToDeduct = 0
-	} else if o.OrderType == payment.OrderTypeSubscription {
-		if early := s.prepDeduct(ctx, o, plan, true); early != nil {
-			return early, nil
+	if err := validateRefundProviderResponse(resp); err != nil {
+		if resp != nil && strings.TrimSpace(resp.Status) == payment.ProviderStatusFailed {
+			return s.finalizeRefundFailed(ctx, o, err)
 		}
+		return nil, err
 	}
 	switch strings.TrimSpace(resp.Status) {
 	case payment.ProviderStatusSuccess, payment.ProviderStatusRefunded:
-		if err := s.applyRefundFinalDeduction(ctx, plan); err != nil {
-			return nil, err
-		}
-		return s.markRefundOk(ctx, plan)
+		return s.finalizePendingRefund(ctx, o, pendingDetail)
 	case payment.ProviderStatusPending:
 		s.writeAuditLog(ctx, oid, "REFUND_QUERY_PENDING", "admin", map[string]any{"refundID": resp.RefundID})
 		return &RefundResult{Success: false, Warning: "gateway refund is still pending confirmation"}, nil
 	default:
 		return s.finalizeRefundFailed(ctx, o, fmt.Errorf("payment refund returned unknown status: %s", strings.TrimSpace(resp.Status)))
 	}
+}
+
+// modernc SQLite serializes time.Now with the process-local monotonic suffix
+// but drops that suffix on read. Compare the complete wall time including
+// nanoseconds and zone. PostgreSQL uses native timestamp equality.
+func refundRevision(at time.Time) func(*sql.Selector) {
+	return func(q *sql.Selector) {
+		col := q.C(paymentorder.FieldUpdatedAt)
+		if q.Dialect() == dialect.SQLite {
+			q.Where(sql.Or(sql.EQ(col, at), sql.Like(col, at.String()+" m=%")))
+			return
+		}
+		q.Where(sql.EQ(col, at))
+	}
+}
+
+// The provider query runs outside the transaction. Only the exact pending
+// revision it observed can be claimed. The claim, entitlement change, final
+// status and success audit then commit together, including on process loss.
+func (s *PaymentService) finalizePendingRefund(ctx context.Context, o *dbent.PaymentOrder, detail refundPendingAuditDetail) (*RefundResult, error) {
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	txCtx := dbent.NewTxContext(ctx, tx)
+	client := tx.Client()
+	n, err := client.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID),
+		paymentorder.StatusEQ(OrderStatusRefundPending), refundRevision(o.UpdatedAt),
+		paymentorder.RefundAmountEQ(o.RefundAmount), paymentorder.UserIDEQ(o.UserID)).
+		SetStatus(OrderStatusRefunding).Save(txCtx)
+	if err != nil {
+		return nil, err
+	}
+	if n != 1 {
+		return nil, infraerrors.Conflict("REFUND_CHANGED", "refund changed while querying provider")
+	}
+	plan := s.refundFinalizePlan(o)
+	if detail.DeductionRollbackOK == nil || !*detail.DeductionRollbackOK {
+		plan.BalanceToDeduct = 0
+	} else if o.OrderType == payment.OrderTypeBalance && detail.BalanceRolledBack != nil {
+		amount := *detail.BalanceRolledBack
+		if amount < 0 || amount > o.RefundAmount {
+			return nil, errors.New("invalid pending refund balance deduction")
+		}
+		plan.BalanceToDeduct = amount
+	} else if o.OrderType == payment.OrderTypeSubscription && (detail.SubDaysRolledBack == nil || *detail.SubDaysRolledBack != 0) {
+		if o.SubscriptionGroupID == nil || o.SubscriptionDays == nil || *o.SubscriptionDays <= 0 || s.subscriptionSvc == nil {
+			return nil, errors.New("refund subscription requires review")
+		}
+		groupID := *o.SubscriptionGroupID
+		if client.Driver().Dialect() == dialect.Postgres {
+			// Share the renewal lock used by payment fulfillment.
+			if _, err := client.ExecContext(txCtx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
+				fmt.Sprintf("payment:subscription:%d:%d", o.UserID, groupID)); err != nil {
+				return nil, err
+			}
+		}
+		sub, err := s.subscriptionSvc.userSubRepo.GetActiveByUserIDAndGroupID(txCtx, o.UserID, groupID)
+		if err != nil {
+			return nil, fmt.Errorf("load subscription for refund: %w", err)
+		}
+		if sub == nil || sub.ID <= 0 {
+			return nil, errors.New("refund subscription missing")
+		}
+		plan.DeductionType = payment.DeductionTypeSubscription
+		plan.SubscriptionID = sub.ID
+		plan.SubDaysToDeduct = *o.SubscriptionDays
+		if detail.SubDaysRolledBack != nil {
+			if *detail.SubDaysRolledBack < 0 || *detail.SubDaysRolledBack > plan.SubDaysToDeduct {
+				return nil, errors.New("invalid pending refund subscription deduction")
+			}
+			plan.SubDaysToDeduct = *detail.SubDaysRolledBack
+		}
+	}
+	if err := s.applyRefundFinalDeduction(txCtx, plan); err != nil {
+		return nil, err
+	}
+	result, err := s.markRefundOk(txCtx, plan)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	if plan.SubscriptionID > 0 {
+		if err := s.subscriptionSvc.invalidateSubscriptionCaches(o.UserID, *o.SubscriptionGroupID); err != nil {
+			result.Warning = "refund committed; refresh subscription cache"
+			slog.Error("refund subscription cache invalidation failed", "orderID", o.ID, "error", err)
+		}
+	}
+	return result, nil
 }
 
 func (s *PaymentService) refundFinalizePlan(o *dbent.PaymentOrder) *RefundPlan {
@@ -483,17 +598,43 @@ func (s *PaymentService) refundFinalizePlan(o *dbent.PaymentOrder) *RefundPlan {
 }
 
 func (s *PaymentService) applyRefundFinalDeduction(ctx context.Context, p *RefundPlan) error {
-	if s.hasAuditLog(ctx, p.OrderID, "REFUND_SUCCESS") {
+	client := s.entClient
+	tx := dbent.TxFromContext(ctx)
+	if tx != nil {
+		client = tx.Client()
+	}
+	done, err := client.PaymentAuditLog.Query().Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(p.OrderID, 10)), paymentauditlog.ActionEQ("REFUND_SUCCESS")).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if done {
+		if tx != nil {
+			return infraerrors.Conflict("REFUND_CHANGED", "refund success already recorded")
+		}
 		p.BalanceToDeduct = 0
 		p.SubDaysToDeduct = 0
 		return nil
 	}
 	if p.DeductionType == payment.DeductionTypeBalance && p.BalanceToDeduct > 0 {
+		ctx = creditctx.WithMetadata(ctx, creditctx.Metadata{EntryType: "payment_refund", SourceType: "payment_order", SourceID: strconv.FormatInt(p.OrderID, 10), IdempotencyKey: fmt.Sprintf("payment_order:%d:refund", p.OrderID), DebitTransferableFirst: true})
 		if err := s.userRepo.DeductBalance(ctx, p.Order.UserID, p.BalanceToDeduct); err != nil {
 			return fmt.Errorf("deduction: %w", err)
 		}
 	}
 	if p.DeductionType == payment.DeductionTypeSubscription && p.SubDaysToDeduct > 0 && p.SubscriptionID > 0 {
+		if tx != nil {
+			// Keep cache invalidation outside the transaction.
+			repo := s.subscriptionSvc.userSubRepo
+			sub, err := repo.GetByID(ctx, p.SubscriptionID)
+			if err != nil {
+				return err
+			}
+			next := sub.ExpiresAt.AddDate(0, 0, -p.SubDaysToDeduct)
+			if !next.After(time.Now()) {
+				return repo.Delete(ctx, sub.ID)
+			}
+			return repo.ExtendExpiry(ctx, sub.ID, next)
+		}
 		if _, err := s.subscriptionSvc.ExtendSubscription(ctx, p.SubscriptionID, -p.SubDaysToDeduct); err != nil {
 			if errors.Is(err, ErrAdjustWouldExpire) {
 				if revokeErr := s.subscriptionSvc.RevokeSubscription(ctx, p.SubscriptionID); revokeErr != nil {
@@ -509,28 +650,40 @@ func (s *PaymentService) applyRefundFinalDeduction(ctx context.Context, p *Refun
 
 func (s *PaymentService) finalizeRefundFailed(ctx context.Context, o *dbent.PaymentOrder, gErr error) (*RefundResult, error) {
 	now := time.Now()
-	_, _ = s.entClient.PaymentOrder.UpdateOneID(o.ID).SetStatus(OrderStatusRefundFailed).SetFailedAt(now).SetFailedReason(psErrMsg(gErr)).Save(ctx)
+	n, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), refundRevision(o.UpdatedAt),
+		paymentorder.StatusEQ(OrderStatusRefundPending)).SetStatus(OrderStatusRefundFailed).SetFailedAt(now).SetFailedReason(psErrMsg(gErr)).Save(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if n != 1 {
+		return nil, infraerrors.Conflict("REFUND_CHANGED", "refund changed while querying provider")
+	}
 	s.writeAuditLog(ctx, o.ID, "REFUND_FAILED", "admin", map[string]any{"detail": psErrMsg(gErr)})
 	return &RefundResult{Success: false, Warning: "gateway refund failed: " + psErrMsg(gErr)}, nil
 }
 
 type refundPendingAuditDetail struct {
 	RefundID            string `json:"refundID"`
-	DeductionRollbackOK bool   `json:"deductionRollbackOK"`
+	DeductionRollbackOK *bool  `json:"deductionRollbackOK"`
+	// Legacy records omit these fields. Explicit zero means no deduction.
+	BalanceRolledBack *float64 `json:"balanceRolledBack"`
+	SubDaysRolledBack *int     `json:"subDaysRolledBack"`
 }
 
-func (s *PaymentService) latestRefundPendingDetail(ctx context.Context, oid int64) refundPendingAuditDetail {
+func (s *PaymentService) latestRefundPendingDetail(ctx context.Context, oid int64) (refundPendingAuditDetail, error) {
 	logEntry, err := s.entClient.PaymentAuditLog.Query().
 		Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(oid, 10)), paymentauditlog.ActionEQ("REFUND_PENDING")).
 		Order(paymentauditlog.ByCreatedAt(sql.OrderDesc())).
 		First(ctx)
-	if err != nil || logEntry == nil {
-		return refundPendingAuditDetail{DeductionRollbackOK: true}
+	if err != nil {
+		return refundPendingAuditDetail{}, fmt.Errorf("read pending refund audit: %w", err)
 	}
-	detail := refundPendingAuditDetail{DeductionRollbackOK: true}
-	_ = json.Unmarshal([]byte(logEntry.Detail), &detail)
+	var detail refundPendingAuditDetail
+	if json.Unmarshal([]byte(logEntry.Detail), &detail) != nil || detail.DeductionRollbackOK == nil {
+		return refundPendingAuditDetail{}, errors.New("missing refund rollback evidence")
+	}
 	detail.RefundID = strings.TrimSpace(detail.RefundID)
-	return detail
+	return detail, nil
 }
 
 // getRefundProvider creates a provider using the order's original instance config.
@@ -564,17 +717,45 @@ func (s *PaymentService) markRefundOk(ctx context.Context, p *RefundPlan) (*Refu
 		fs = OrderStatusPartiallyRefunded
 	}
 	now := time.Now()
-	_, err := s.entClient.PaymentOrder.UpdateOneID(p.OrderID).SetStatus(fs).SetRefundAmount(p.RefundAmount).SetRefundReason(p.Reason).SetRefundAt(now).SetForceRefund(p.Force).Save(ctx)
+	client := s.entClient
+	tx := dbent.TxFromContext(ctx)
+	if tx != nil {
+		client = tx.Client()
+	}
+	update := client.PaymentOrder.Update().Where(paymentorder.IDEQ(p.OrderID))
+	if tx != nil {
+		update.Where(paymentorder.StatusEQ(OrderStatusRefunding))
+	} else {
+		update.Where(paymentorder.StatusIn(OrderStatusRefunding, OrderStatusRefundPending))
+	}
+	n, err := update.SetStatus(fs).SetRefundAmount(p.RefundAmount).SetRefundReason(p.Reason).SetRefundAt(now).SetForceRefund(p.Force).Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("mark refund: %w", err)
 	}
-	s.writeAuditLog(ctx, p.OrderID, "REFUND_SUCCESS", "admin", map[string]any{"refundAmount": p.RefundAmount, "reason": p.Reason, "balanceDeducted": p.BalanceToDeduct, "force": p.Force})
+	if n != 1 {
+		return nil, infraerrors.Conflict("REFUND_CHANGED", "refund already processed")
+	}
+	detail := map[string]any{"refundAmount": p.RefundAmount, "reason": p.Reason, "balanceDeducted": p.BalanceToDeduct, "force": p.Force, "subDaysDeducted": p.SubDaysToDeduct}
+	if tx != nil {
+		data, err := json.Marshal(detail)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := client.PaymentAuditLog.Create().SetOrderID(strconv.FormatInt(p.OrderID, 10)).SetAction("REFUND_SUCCESS").SetOperator("admin").SetDetail(string(data)).Save(ctx); err != nil {
+			return nil, err
+		}
+	} else {
+		s.writeAuditLog(ctx, p.OrderID, "REFUND_SUCCESS", "admin", detail)
+	}
 	return &RefundResult{Success: true, BalanceDeducted: p.BalanceToDeduct, SubDaysDeducted: p.SubDaysToDeduct}, nil
 }
 
 func (s *PaymentService) markRefundPending(ctx context.Context, p *RefundPlan, resp *payment.RefundResponse) (*RefundResult, error) {
 	balanceDeducted := p.BalanceToDeduct
 	subDaysDeducted := p.SubDaysToDeduct
+	if p.SubscriptionID <= 0 {
+		subDaysDeducted = 0
+	}
 	rollbackOK := s.RollbackRefund(ctx, p, nil)
 	if rollbackOK {
 		p.BalanceToDeduct = 0

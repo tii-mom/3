@@ -18,9 +18,9 @@
       <OrderTable :orders="orders" :loading="loading">
         <template #actions="{ row }">
           <div class="flex items-center gap-2">
-            <button v-if="row.status === 'PENDING' && row.payment_type === 'a9'" :disabled="a9Opening" data-testid="order-continue-a9" @click="continueA9Payment(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-orange-700 hover:bg-orange-50 disabled:opacity-50 dark:text-orange-300 dark:hover:bg-orange-900/20">
+            <button v-if="row.payment_type === 'a9'" :disabled="a9Opening" data-testid="order-continue-a9" @click="continueA9Payment(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-orange-700 hover:bg-orange-50 disabled:opacity-50 dark:text-orange-300 dark:hover:bg-orange-900/20">
               <Icon name="clock" size="sm" />
-              <span>{{ a9Opening ? '加载中…' : '继续 A9 支付' }}</span>
+              <span>{{ a9Opening ? '加载中…' : '查询 A9 订单' }}</span>
             </button>
             <button v-if="row.status === 'PENDING' && row.payment_type !== 'a9'" @click="handleCancel(row.id)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
               <Icon name="x" size="sm" />
@@ -78,6 +78,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import OrderTable from '@/components/payment/OrderTable.vue'
+import { capturePaymentSession } from '@/api/authSession'
+import { matchesOrder } from '@/components/shop/a9PaymentSafety'
 import A9PaymentDialog from '@/components/shop/A9PaymentDialog.vue'
 
 const { t } = useI18n()
@@ -125,6 +127,12 @@ function handleCancel(orderId: number) { cancelTargetId.value = orderId }
 
 async function continueA9Payment(order: PaymentOrder) {
   if (a9Opening.value) return
+  const sameSession = capturePaymentSession()
+  const changed = '登录状态已变化，请刷新后再查询本人订单。'
+  if (!sameSession()) {
+    appStore.showError(changed)
+    return
+  }
   a9Opening.value = true
   try {
     if (!order.out_trade_no) {
@@ -132,10 +140,19 @@ async function continueA9Payment(order: PaymentOrder) {
       return
     }
     const res = await a9API.getPaymentForOrder(order.id)
-    a9Dialog.invoice = res.data
+    if (!sameSession()) {
+      appStore.showError(changed)
+      return
+    }
+    if (!matchesOrder(res.data, order.order_type, order.id, order.out_trade_no)) {
+      appStore.showError('A9 订单信息不一致，请联系客服核对。')
+      return
+    }
+    // A terminal business order must remain query-only even on a conflicting pending invoice.
+    a9Dialog.invoice = order.status === 'PENDING' ? res.data : { ...res.data, wallet_attempted: true }
     a9Dialog.open = true
   } catch (err: unknown) {
-    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', '加载 A9 支付信息失败'))
+    appStore.showError(sameSession() ? extractI18nErrorMessage(err, t, 'payment.errors', '加载 A9 支付信息失败') : changed)
   } finally {
     a9Opening.value = false
   }

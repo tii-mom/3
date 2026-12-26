@@ -107,9 +107,15 @@ jobs:
         env:
           IMAGE_DIGEST: ${{ inputs.image_digest }}
           CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED_SHA: ${{ vars.APPROVED_IN_PLACE_SHA }}
+          APPROVED_DIGEST: ${{ vars.APPROVED_IN_PLACE_DIGEST }}
         run: |
-          test "$CONFIRMATION" = 'DEPLOY_PREFLIGHTED_DIGEST'
-          printf '%s\n' "$IMAGE_DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'
+          test "$CONFIRMATION" = 'DEPLOY_PREFLIGHTED_DIGEST' || exit 1
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+
+          # A9 migration cutover must use a separately verified compatible standby.
+          # No in-place change without a production approval for this exact pair.
+          [[ "$APPROVED_SHA" == "$GITHUB_SHA" && "$APPROVED_DIGEST" == "$IMAGE_DIGEST" ]] || exit 1
 
       - name: Configure SSH
         env:

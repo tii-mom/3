@@ -1,26 +1,35 @@
 name: Deploy Frontend to Cloudflare Pages
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'frontend/**'
-      - 'docs/legal/**'
-      - '.github/workflows/pages-deploy.yml'
   workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Full backend-compatible main commit approved for Pages
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
   group: cloudflare-pages-production
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: production
     runs-on: ubuntu-latest
     steps:
+      - name: Validate approved release
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          APPROVED_SHA: ${{ vars.APPROVED_PAGES_SHA }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          [[ "$RELEASE_SHA" == "$GITHUB_SHA" && "$RELEASE_SHA" == "$APPROVED_SHA" ]] || exit 1
       - name: Checkout
         uses: actions/checkout@v6
 
@@ -58,4 +67,4 @@ jobs:
           --project-name sub2api
           --branch main
           --commit-hash ${{ github.sha }}
-          --commit-message "${{ github.event.head_commit.message || 'manual deployment' }}"
+          --commit-message "Approved main deployment"

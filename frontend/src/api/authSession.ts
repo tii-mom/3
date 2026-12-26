@@ -22,8 +22,33 @@ export function getSessionAccessToken(): string | null {
   return accessToken
 }
 
-export function setSessionAccessToken(token: string | null): void {
+// This marker carries no account or credential. A new login (even of the same
+// account) or logout in any tab invalidates a pending wallet handoff.
+const SESSION_REVISION = 'a9_session_revision'
+let revision: string | null | undefined
+
+function readRevision() {
+  try { return localStorage.getItem(SESSION_REVISION) } catch { return undefined }
+}
+
+export function setSessionAccessToken(token: string | null, refresh = false): void {
   accessToken = token?.trim() || null
+  if (!refresh) {
+    try {
+      localStorage.setItem(SESSION_REVISION, crypto.randomUUID())
+    } catch {
+      revision = undefined
+      return
+    }
+  }
+  revision = readRevision()
+}
+
+export function capturePaymentSession() {
+  const original = accessToken
+  const stamp = revision
+  return () => !!original && original === accessToken && stamp !== undefined &&
+    stamp === revision && stamp === readRevision()
 }
 
 export function getSessionCSRFToken(): string | null {
@@ -39,7 +64,7 @@ export function setSessionCSRFToken(token: string | null): void {
 }
 
 export function clearSessionAuth(): void {
-  accessToken = null
+  setSessionAccessToken(null)
   sessionStorage.removeItem(CSRF_TOKEN_KEY)
 }
 
@@ -103,7 +128,7 @@ async function performBrowserSessionRefresh(): Promise<BrowserSessionRefreshResp
   )
   const data = unwrapAuthResponse<BrowserSessionRefreshResponse>(response.data)
 
-  setSessionAccessToken(data.access_token)
+  setSessionAccessToken(data.access_token, true)
   setSessionCSRFToken(data.csrf_token || null)
   localStorage.removeItem('auth_token')
   localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY)

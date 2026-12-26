@@ -34,8 +34,8 @@ jobs:
           IMAGE_DIGEST: ${{ inputs.image_digest }}
           CONFIRMATION: ${{ inputs.confirmation }}
         run: |
-          test "$CONFIRMATION" = 'BACKUP_AND_RESTORE_ONLY'
-          printf '%s\n' "$IMAGE_DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'
+          test "$CONFIRMATION" = 'BACKUP_AND_RESTORE_ONLY' || exit 1
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
 
       - name: Configure SSH
         env:
@@ -54,5 +54,5 @@ jobs:
           IMAGE_DIGEST: ${{ inputs.image_digest }}
         run: |
           ssh -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
-            "chmod 600 /opt/sub2api-deploy/.env && bash -s -- '$IMAGE_DIGEST' BACKUP_AND_RESTORE_ONLY" \
+            "bash -s -- '$IMAGE_DIGEST' BACKUP_AND_RESTORE_ONLY" \
             < deploy/production-preflight.sh

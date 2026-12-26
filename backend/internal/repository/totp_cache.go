@@ -109,6 +109,27 @@ func (c *TotpCache) DeleteLoginSession(ctx context.Context, tempToken string) er
 	return c.rdb.Del(ctx, key).Err()
 }
 
+// Atomically reject both code replay across sessions and competing valid
+// codes for one login. The marker outlives all three allowed 30s TOTP slots.
+var consumeVerification = redis.NewScript(`
+if #KEYS == 2 and redis.call("EXISTS", KEYS[2]) == 0 then return 0 end
+if not redis.call("SET", KEYS[1], "1", "NX", "EX", 120) then return 0 end
+if #KEYS == 2 then redis.call("DEL", KEYS[2]) end
+return 1
+`)
+
+func (c *TotpCache) ConsumeVerification(ctx context.Context, userID int64, proofID, tempToken string) (bool, error) {
+	keys := []string{fmt.Sprintf("totp:used:%d:%s", userID, proofID)}
+	if tempToken != "" {
+		keys = append(keys, totpLoginKeyPrefix+tempToken)
+	}
+	result, err := consumeVerification.Run(ctx, c.rdb, keys).Int()
+	if err != nil {
+		return false, fmt.Errorf("consume TOTP verification: %w", err)
+	}
+	return result == 1, nil
+}
+
 // IncrementVerifyAttempts increments the verify attempt counter
 func (c *TotpCache) IncrementVerifyAttempts(ctx context.Context, userID int64) (int, error) {
 	key := fmt.Sprintf("%s%d", totpAttemptsKeyPrefix, userID)

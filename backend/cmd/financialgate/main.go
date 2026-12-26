@@ -43,6 +43,12 @@ var requiredFinancialMigrations = []string{
 	"211_promotion_single_level.sql",
 	"212_promotion_drop_tiers.sql",
 	"213_shop_wallet_deduction.sql",
+	// Require the complete compatible A9 invoice schema on the isolated restore.
+	"217_a9_wallet_token_payment.sql",
+	"218_a9_strict_finality_evidence.sql",
+	"219_a9_universal_payment_invoices.sql",
+	"220_a9_once_and_reconcile.sql",
+	"221_a9_invoice_quote.sql",
 }
 
 type gateReport struct {

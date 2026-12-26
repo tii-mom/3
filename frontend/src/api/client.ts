@@ -102,6 +102,21 @@ apiClient.interceptors.request.use(
   }
 )
 
+// Axios serializes JSON before the response interceptor sees the original request.
+// A cookie refresh may switch accounts. Never automatically replay a wallet action.
+function isA9Mutation(request: InternalAxiosRequestConfig): boolean {
+  if (request.method !== 'post') return false
+  const url = request.url || ''
+  if (/^\/shop\/a9-payments\/\d+\/prepare$/.test(url) || url.startsWith('/auth/a9/')) return true
+  if (url !== '/shop/orders' && url !== '/payment/orders') return false
+  const body = request.data
+  try {
+    return (typeof body === 'string' ? JSON.parse(body) : body)?.payment_type === 'a9'
+  } catch {
+    return false
+  }
+}
+
 // ==================== Response Interceptor ====================
 
 apiClient.interceptors.response.use(
@@ -207,6 +222,11 @@ apiClient.interceptors.response.use(
           message: apiData.message || error.message,
           metadata: apiData.metadata,
         })
+      }
+
+      // Never replay a single-use wallet handoff under a refreshed session.
+      if (status === 401 && originalRequest && isA9Mutation(originalRequest)) {
+        return Promise.reject({ status, code: 'A9_SESSION_CHANGED', message: '登录状态已变化，请重新核对账号。' })
       }
 
       // 401: Try to refresh the token if we have a refresh token

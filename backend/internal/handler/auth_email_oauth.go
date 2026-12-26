@@ -190,6 +190,10 @@ func (h *AuthHandler) emailOAuthCallbackWithProfile(
 		affiliateCode,
 		readOAuthPromoCode(c),
 	)
+	if errors.Is(err, service.ErrTotpRequired) {
+		h.redirectVerifiedEmailTOTP(c, frontendCallback, redirectTo, input, user)
+		return
+	}
 	if err != nil {
 		if errors.Is(err, service.ErrOAuthInvitationRequired) {
 			if pendingErr := h.createEmailOAuthRegistrationPendingSession(c, provider, frontendCallback, redirectTo, profile); pendingErr != nil {
@@ -214,6 +218,37 @@ func (h *AuthHandler) emailOAuthCallbackWithProfile(
 	fragment.Set("token_type", "Bearer")
 	fragment.Set("redirect", redirectTo)
 	redirectWithFragment(c, frontendCallback, fragment)
+}
+
+// Reuse the browser-bound pending flow. Never put a login token or second
+// factor challenge in the location URL. No identity has been attached yet.
+func (h *AuthHandler) redirectVerifiedEmailTOTP(c *gin.Context, callback, redirectTo string, input service.EmailOAuthIdentityInput, user *service.User) {
+	if user == nil || user.ID <= 0 || !input.EmailVerified || h.totpService == nil {
+		redirectOAuthError(c, callback, "login_blocked", "second factor unavailable", "")
+		return
+	}
+	if err := h.ensureBackendModeAllowsUser(c.Request.Context(), user); err != nil {
+		redirectOAuthError(c, callback, "login_blocked", infraerrors.Reason(err), infraerrors.Message(err))
+		return
+	}
+	browserKey, err := generateOAuthPendingBrowserSession()
+	if err != nil {
+		redirectOAuthError(c, callback, "session_error", "unable to start pending login", "")
+		return
+	}
+	err = h.createOAuthPendingSession(c, oauthPendingSessionPayload{
+		Intent: oauthIntentLogin, TargetUserID: &user.ID, ResolvedEmail: user.Email,
+		RedirectTo: redirectTo, BrowserSessionKey: browserKey,
+		Identity:               service.PendingAuthIdentityKey{ProviderType: input.ProviderType, ProviderKey: input.ProviderKey, ProviderSubject: input.ProviderSubject},
+		UpstreamIdentityClaims: map[string]any{"email": user.Email, "email_verified": true, "username": input.Username, "display_name": input.DisplayName, "avatar_url": input.AvatarURL},
+		CompletionResponse:     map[string]any{"redirect": redirectTo, "verified_email_login": true},
+	})
+	if err != nil {
+		redirectOAuthError(c, callback, "session_error", "unable to continue pending login", "")
+		return
+	}
+	setOAuthPendingBrowserCookie(c, browserKey, isRequestHTTPS(c))
+	redirectToFrontendCallback(c, callback)
 }
 
 func (h *AuthHandler) emailOAuthShouldCreatePendingRegistration(ctx context.Context, input service.EmailOAuthIdentityInput) (bool, error) {

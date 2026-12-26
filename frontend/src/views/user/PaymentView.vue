@@ -341,13 +341,13 @@
         <div v-if="a9Dialog.invoice && !a9Dialog.open && paymentPhase === 'select'" class="card border border-orange-200 p-4 dark:border-orange-500/30" data-testid="pending-a9-invoice">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="text-sm text-gray-700 dark:text-gray-200">
-              <p class="font-semibold">待支付的 A9 订单</p>
+              <p class="font-semibold">待核对的 A9 订单</p>
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                 应付 <strong class="text-orange-700 dark:text-orange-300">{{ formatA9Raw(a9Dialog.invoice.amount_a9_raw) }} A9</strong>
                 · 单号 <span class="font-mono">{{ a9Dialog.invoice.order_no }}</span>
               </p>
             </div>
-            <button type="button" class="btn-primary px-4 py-2.5 text-sm" data-testid="reopen-a9-payment" @click="reopenA9Dialog">继续 A9 支付</button>
+            <button type="button" class="btn-primary px-4 py-2.5 text-sm" data-testid="reopen-a9-payment" @click="reopenA9Dialog">查询 A9 订单</button>
           </div>
         </div>
       </template>
@@ -418,6 +418,8 @@ import {
 import { platformAccentBarClass, platformBadgeLightClass, platformBadgeClass, platformTextClass, platformLabel } from '@/utils/platformColors'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
+import { a9OrderError, matchesOrder, walletMatches } from '@/components/shop/a9PaymentSafety'
+import { capturePaymentSession } from '@/api/authSession'
 import A9PaymentDialog from '@/components/shop/A9PaymentDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useA9WalletAuth } from '@/composables/useA9WalletAuth'
@@ -464,6 +466,9 @@ const previewImage = ref('')
 const paymentPhase = ref<'select' | 'paying'>('select')
 const a9Wallet = ref<A9WalletBinding | null>(null)
 const a9Dialog = reactive<{ open: boolean; invoice: A9PaymentView | null }>({ open: false, invoice: null })
+// Guard this view even when the create response is lost.
+// PostgreSQL enforces the rule across tabs and reloads.
+let unresolvedA9 = ''
 const a9Paid = ref(false)
 const a9PaidOrderType = ref<OrderType | ''>('')
 const { bindWallet: bindA9Wallet, busy: bindingA9 } = useA9WalletAuth()
@@ -965,6 +970,7 @@ function closeA9Dialog() {
   const orderType = a9PaidOrderType.value
   a9Dialog.open = false
   if (!wasPaid) return
+  unresolvedA9 = ''
   a9Dialog.invoice = null
   a9Paid.value = false
   a9PaidOrderType.value = ''
@@ -978,7 +984,7 @@ function closeA9Dialog() {
 }
 
 function reopenA9Dialog() {
-  if (a9Dialog.invoice && a9Info.value?.enabled) a9Dialog.open = true
+  if (a9Dialog.invoice) a9Dialog.open = true
 }
 
 async function createOrder(orderAmount: number, orderType: OrderType, planId?: number, options: CreateOrderOptions = {}) {
@@ -986,7 +992,21 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
   errorMessage.value = ''
   errorHintMessage.value = ''
   const requestType = normalizeVisibleMethod(options.paymentType || selectedMethod.value) || options.paymentType || selectedMethod.value
+  const a9Session = requestType === 'a9' ? capturePaymentSession() : null
+  const intent = orderType + '/' + (planId ?? orderAmount)
   try {
+    if (a9Session) {
+      if (!a9Session() || !a9Wallet.value || !a9Info.value?.enabled || unresolvedA9 === intent) {
+        if (a9Session() && unresolvedA9 === intent && a9Dialog.invoice) reopenA9Dialog()
+        else {
+          errorMessage.value = a9OrderError(undefined)
+          appStore.showError(errorMessage.value)
+        }
+        return
+      }
+      unresolvedA9 = intent
+      a9Dialog.invoice = null
+    }
     const payload = buildCreateOrderPayload({
       amount: orderAmount,
       paymentType: requestType,
@@ -1005,14 +1025,13 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
 
     const result = await paymentStore.createOrder(payload) as CreateOrderResult & { resume_token?: string }
-    if (requestType === 'a9' || selectedMethod.value === 'a9') {
+    if (a9Session) {
       const invoice = result.a9_payment
-      if (!invoice) {
-        errorMessage.value = 'A9 支付发票未返回，请重试'
-        return
-      }
-      if (!a9Wallet.value) {
-        errorMessage.value = '请先连接并绑定 TON 钱包后再使用 A9 支付'
+      if (!a9Session() || result.payment_type !== 'a9' ||
+          !matchesOrder(invoice, orderType, result.order_id, result.out_trade_no) ||
+          !walletMatches(invoice, a9Wallet.value)) {
+        errorMessage.value = a9OrderError(undefined)
+        appStore.showError(errorMessage.value)
         return
       }
       a9Paid.value = false
@@ -1147,7 +1166,9 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
   } catch (err: unknown) {
     const apiErr = err as Record<string, unknown>
-    if (apiErr.reason === 'TOO_MANY_PENDING') {
+    if (a9Session) {
+      errorMessage.value = a9OrderError(err)
+    } else if (apiErr.reason === 'TOO_MANY_PENDING') {
       const metadata = apiErr.metadata as Record<string, unknown> | undefined
       errorMessage.value = t('payment.errors.tooManyPending', { max: metadata?.max || '' })
       errorHintMessage.value = ''

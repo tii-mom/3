@@ -234,6 +234,14 @@ func (h *AuthHandler) SendVerifyCode(c *gin.Context) {
 	})
 }
 
+func (h *AuthHandler) loginRequiresTOTP(ctx context.Context, user *service.User) (bool, error) {
+	required, err := h.settingSvc.LoginRequiresTOTP(ctx, user)
+	if required && h.totpService == nil {
+		return false, service.ErrServiceUnavailable
+	}
+	return required, err
+}
+
 // Login handles user login
 // POST /api/v1/auth/login
 func (h *AuthHandler) Login(c *gin.Context) {
@@ -249,12 +257,11 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	token, user, err := h.authService.Login(c.Request.Context(), req.Email, req.Password)
+	user, err := h.authService.ValidatePasswordCredentials(c.Request.Context(), req.Email, req.Password)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
-	_ = token // token 由 authService.Login 返回但此处由 respondWithTokenPair 重新生成
 
 	if err := h.ensureBackendModeAllowsUser(c.Request.Context(), user); err != nil {
 		response.ErrorFrom(c, err)
@@ -262,7 +269,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 
 	// Check if TOTP 2FA is enabled for this user
-	if h.totpService != nil && h.settingSvc.IsTotpEnabled(c.Request.Context()) && user.TotpEnabled {
+	required, err := h.loginRequiresTOTP(c.Request.Context(), user)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	if required {
 		// Create a temporary login session for 2FA
 		tempToken, err := h.totpService.CreateLoginSession(c.Request.Context(), user.ID, user.Email)
 		if err != nil {
@@ -305,38 +317,16 @@ func (h *AuthHandler) Login2FA(c *gin.Context) {
 		return
 	}
 
-	slog.Debug("login_2fa_request",
-		"temp_token_len", len(req.TempToken),
-		"totp_code_len", len(req.TotpCode))
-
-	// Get the login session
-	session, err := h.totpService.GetLoginSession(c.Request.Context(), req.TempToken)
-	if err != nil || session == nil {
-		tokenPrefix := ""
-		if len(req.TempToken) >= 8 {
-			tokenPrefix = req.TempToken[:8]
-		}
-		slog.Debug("login_2fa_session_invalid",
-			"temp_token_prefix", tokenPrefix,
-			"error", err)
-		response.BadRequest(c, "Invalid or expired 2FA session")
+	if h.totpService == nil {
+		response.ErrorFrom(c, service.ErrServiceUnavailable)
 		return
 	}
-
-	slog.Debug("login_2fa_session_found",
-		"user_id", session.UserID,
-		"email", session.Email)
-
-	// Verify the TOTP code
-	if err := h.totpService.VerifyCode(c.Request.Context(), session.UserID, req.TotpCode); err != nil {
-		slog.Debug("login_2fa_verify_failed",
-			"user_id", session.UserID,
-			"error", err)
+	session, err := h.totpService.VerifyLoginCode(c.Request.Context(), req.TempToken, req.TotpCode)
+	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
-	// Get the user (before session deletion so we can check backend mode)
 	user, err := h.userService.GetByID(c.Request.Context(), session.UserID)
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -374,25 +364,7 @@ func (h *AuthHandler) Login2FA(c *gin.Context) {
 			response.ErrorFrom(c, err)
 			return
 		}
-		if err := applyPendingOAuthBinding(
-			c.Request.Context(),
-			h.entClient(),
-			h.authService,
-			h.userService,
-			pendingSession,
-			decision,
-			&user.ID,
-			true,
-			true,
-		); err != nil {
-			response.ErrorFrom(c, infraerrors.InternalServer("PENDING_AUTH_BIND_APPLY_FAILED", "failed to bind pending oauth identity").WithCause(err))
-			return
-		}
-		if _, err := pendingSvc.ConsumeBrowserSession(
-			c.Request.Context(),
-			pendingSession.SessionToken,
-			pendingSession.BrowserSessionKey,
-		); err != nil {
+		if err := h.finishOAuthTOTP(c.Request.Context(), pendingSession, decision, user); err != nil {
 			response.ErrorFrom(c, err)
 			return
 		}
@@ -408,9 +380,6 @@ func (h *AuthHandler) Login2FA(c *gin.Context) {
 			return
 		}
 	}
-
-	// Delete the login session (only after all checks pass)
-	_ = h.totpService.DeleteLoginSession(c.Request.Context(), req.TempToken)
 
 	if session.PendingOAuthBind == nil {
 		h.authService.RecordSuccessfulLogin(c.Request.Context(), user.ID)
