@@ -61,7 +61,25 @@ jobs:
         working-directory: frontend
         run: pnpm install --frozen-lockfile
       - name: Frontend quality gates
-        run: make test-frontend-full
+        run: |
+          set -euo pipefail
+          node deploy/tests/a9-catalog.mjs &
+          fixture=$!
+          trap 'kill "$fixture" 2>/dev/null || true' EXIT
+          export VITE_DEV_PROXY_TARGET=http://127.0.0.1:18979
+          make test-frontend-full
+          test -s backend/internal/web/dist/p/fixture-42.html
+      - uses: actions/setup-go@v6
+        if: github.event_name == 'pull_request'
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Check the embedded frontend without publishing any image
+        if: github.event_name == 'pull_request'
+        working-directory: backend
+        run: |
+          go test -tags embed ./internal/web
+          CGO_ENABLED=0 go build -tags embed -o "$RUNNER_TEMP/embedded-candidate" ./cmd/server
 
   golangci-lint:
     runs-on: ubuntu-latest

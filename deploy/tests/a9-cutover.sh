@@ -21,14 +21,15 @@ for i in {1..45}; do
   if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres -d fixture && docker exec "$cache" redis-cli ping | grep -q PONG; then break; fi
   sleep 1
 done
-export ADMIN_PASSWORD JWT_SECRET TOTP_ENCRYPTION_KEY
+export FIXTURE_PASSWORD ADMIN_PASSWORD JWT_SECRET TOTP_ENCRYPTION_KEY
+FIXTURE_PASSWORD=$(openssl rand -hex 18)
 ADMIN_PASSWORD=$(openssl rand -hex 18)
 JWT_SECRET=$(openssl rand -hex 32)
 TOTP_ENCRYPTION_KEY=$(openssl rand -hex 32)
 launch() {
   local binary=$1 enabled=$2 port=$3
   instance=$(docker run -d --rm --network "$ns" --user 65534:65534 --workdir /tmp \
-    -e ADMIN_EMAIL=fixture@example.invalid -e ADMIN_PASSWORD -e JWT_SECRET -e TOTP_ENCRYPTION_KEY \
+    -e ADMIN_EMAIL=operator@example.invalid -e ADMIN_PASSWORD -e FIXTURE_PASSWORD -e JWT_SECRET -e TOTP_ENCRYPTION_KEY \
     -e SERVER_PORT="$port" -e SERVER_HOST=127.0.0.1 -e AUTO_SETUP=true -e DATA_DIR=/tmp \
     -e DATABASE_HOST=127.0.0.1 -e DATABASE_DBNAME=fixture -e DATABASE_USER=postgres -e DATABASE_PASSWORD=fixture \
     -e REDIS_HOST=127.0.0.1 -e A9_UNIFIED_CHECKOUT_ENABLED="$enabled" -e A9_PAYMENT_ENABLED=true \
@@ -76,7 +77,7 @@ assert request('a9/tonconnect-manifest')['url'] == 'https://fixture.invalid'
 challenge = request('auth/a9/challenge', {})
 assert challenge['purpose'] == 'login' and challenge['domain'] == 'fixture.invalid'
 request('auth/a9/verify', {}, reject=(400,401,403))
-session = request('auth/login', {'email':os.environ['ADMIN_EMAIL'], 'password':os.environ['ADMIN_PASSWORD']})
+session = request('auth/login', {'email':'fixture@example.invalid', 'password':os.environ['FIXTURE_PASSWORD']})
 headers['Authorization'] = 'Bearer ' + session['access_token']
 if phase != 'baseline':
     active = phase == 'candidate'
@@ -92,6 +93,13 @@ print('PASS',phase,'readiness, wallet challenge, rejection of unsigned login, fi
 PY
 }
 launch baseline false 8080
+# Migration 206 seeds a guest, so bootstrap may deliberately skip admin
+# creation. Use a separate temporary regular user, without changing the guest.
+sql -v password="$FIXTURE_PASSWORD" <<'SQL'
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+INSERT INTO users(email,password_hash,role,status)
+VALUES ('fixture@example.invalid',crypt(:'password',gen_salt('bf',10)),'user','active');
+SQL
 probe baseline
 [[ "$(sql -c "SELECT count(*) FROM schema_migrations WHERE filename ~ '^21[78]_'")" == 2 ]]
 [[ "$(sql -c "SELECT count(*) FROM schema_migrations WHERE filename ~ '^(219|220|221)_'")" == 0 ]]
@@ -113,6 +121,11 @@ FROM shop_orders WHERE id=21;
 SQL
 # Stop the legacy writer before any schema changes or non-shop issuance.
 docker stop -t 20 "$instance" >/dev/null
+# Two dispatch cycles are required for the default batch size of 100.
+sql <<'SQL'
+INSERT INTO financial_outbox_events(aggregate_type,aggregate_id,event_type,idempotency_key)
+SELECT 'fixture',i::text,'fixture.check','cutover-fixture-'||i FROM generate_series(1,111) i;
+SQL
 launch candidate true 8081
 active="$instance"
 probe candidate
@@ -129,3 +142,19 @@ probe standby
 [[ "$(snapshot)" == "$saved" ]]
 [[ "$(sql -c 'SELECT count(*) FROM payment_orders')" == 2 ]]
 echo 'PASS legacy review retained, recharge and subscription preserved once each on disabled standby'
+
+for i in {1..80}; do
+  processed=$(sql -c "SELECT count(*) FROM financial_outbox_events WHERE aggregate_type='fixture' AND status='processed' AND attempts=1")
+  if [[ "$processed" == 111 ]]; then break; fi
+  sleep 1
+done
+[[ "$processed" == 111 ]]
+docker exec "$cache" redis-cli --json XRANGE financial:events - + | python3 -c '
+import json, sys
+entries = json.load(sys.stdin)
+pairs = entries.items() if isinstance(entries, dict) else entries
+events = [data if isinstance(data, dict) else dict(zip(data[::2], data[1::2])) for _, data in pairs]
+keys = [e["idempotency_key"] for e in events if e["aggregate_type"] == "fixture"]
+assert len(keys) == 111 and set(keys) == {f"cutover-fixture-{i}" for i in range(1,112)}
+print("PASS 111 distinct fixture outbox notifications reached Redis across the switch")
+'
