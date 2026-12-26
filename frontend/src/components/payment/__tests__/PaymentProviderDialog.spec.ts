@@ -5,6 +5,10 @@ import PaymentProviderDialog from '@/components/payment/PaymentProviderDialog.vu
 import { STRIPE_SDK_API_VERSION } from '@/components/payment/providerConfig'
 import type { ProviderInstance } from '@/types/payment'
 
+// Invalid mappings report validation errors through a dynamically imported store.
+const showError = vi.hoisted(() => vi.fn())
+vi.mock('@/stores', () => ({ useAppStore: () => ({ showError }) }))
+
 const messages: Record<string, string> = {
   'admin.settings.payment.providerConfig': 'Credentials',
   'admin.settings.payment.easypayCustomMethods': 'Custom EasyPay methods',
@@ -246,11 +250,14 @@ describe('PaymentProviderDialog payment guide', () => {
       throw new Error('custom method inputs not found')
     }
 
+    showError.mockClear()
     await typeInput.setValue(type)
     await upstreamTypeInput.setValue(upstreamType)
     await displayNameInput.setValue('Custom payment')
     await wrapper.find('form').trigger('submit.prevent')
 
+    await vi.dynamicImportSettled()
+    expect(showError).toHaveBeenCalledTimes(1)
     expect(wrapper.emitted('save')).toBeUndefined()
   })
 })
