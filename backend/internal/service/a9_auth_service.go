@@ -108,7 +108,9 @@ func (s *A9AuthService) IssueChallenge(ctx context.Context, purpose string, user
 	if err != nil {
 		return nil, err
 	}
-	expiresAt := now.Add(A9ChallengeTTL)
+	// PostgreSQL timestamps use microseconds. Round down explicitly so
+	// storage cannot extend a challenge past its original deadline.
+	expiresAt := now.Add(A9ChallengeTTL).Truncate(time.Microsecond)
 	var owner any
 	if userID > 0 {
 		owner = userID

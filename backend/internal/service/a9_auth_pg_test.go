@@ -44,7 +44,8 @@ func CheckA9AuthPostgres(t *testing.T, open func(*sql.DB) UserRepository) {
 		return &a9.VerifyResult{WalletRaw: "0:" + strings.Repeat(digit, 64), PublicKeyHex: strings.Repeat("b", 64), WalletVersion: "v4r2"}
 	}
 	first, other := wallet("1"), wallet("2")
-	now := time.Now()
+	// Force an instant that PostgreSQL would otherwise round up.
+	now := time.Now().Truncate(time.Second).Add(999 * time.Nanosecond)
 	// Migration 206 seeds a guest user. Preserve it and measure only the
 	// delta of each table across rollback, creation and repeat login.
 	initial := make(map[string]int)
@@ -92,6 +93,8 @@ func CheckA9AuthPostgres(t *testing.T, open func(*sql.DB) UserRepository) {
 	req := A9WalletVerifyRequest{Proof: a9.Proof{Payload: ch.Payload}}
 	_, err = b.BindWallet(ctx, ids[1], ch.AttemptToken, req, now)
 	require.ErrorContains(t, err, "another user")
+	_, err = a.BindWallet(ctx, ids[0], ch.AttemptToken, req, now.Add(A9ChallengeTTL-time.Microsecond))
+	require.ErrorContains(t, err, "wallet network") // Still live, invalid proof.
 	_, err = a.BindWallet(ctx, ids[0], ch.AttemptToken, req, now.Add(A9ChallengeTTL))
 	require.ErrorContains(t, err, "expired")
 	_, err = a.BindWallet(ctx, ids[0], "other", req, now)

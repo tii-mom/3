@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/migrations"
 	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
@@ -89,7 +90,7 @@ INSERT INTO saas_tenants VALUES(1);
 INSERT INTO shop_orders(id,user_id,tenant_id,order_no)
   SELECT id,5,1,'order-'||id FROM generate_series(1,100) id;`)
 	migrate := func(name string) {
-		buf, err := os.ReadFile(filepath.Join("..", "..", "migrations", name+".sql"))
+		buf, err := migrations.FS.ReadFile(name + ".sql")
 		require.NoError(t, err)
 		execSQL(string(buf))
 	}
@@ -153,7 +154,7 @@ SELECT id,id,order_no,5,'testnet',repeat('j',66),repeat('m',66),repeat('p',66),
 				failures[i] = err
 				return
 			}
-			defer rows.Close()
+			defer func() { _ = rows.Close() }()
 			for rows.Next() {
 				var id int64
 				var due time.Time
