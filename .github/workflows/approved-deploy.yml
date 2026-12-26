@@ -1,31 +1,40 @@
 name: Build and Push Docker Image
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       image_digest:
-        description: Preflight-approved immutable GHCR digest (sha256:...)
-        required: true
+        description: Required only for deployment, preflight-approved sha256 digest
+        required: false
         type: string
       confirmation:
-        description: Type DEPLOY_PREFLIGHTED_DIGEST
+        description: Type BUILD_APPROVED_SHA for a build or DEPLOY_PREFLIGHTED_DIGEST for deployment
         required: true
         type: string
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   build-and-push:
-    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.ref_protected && github.repository == 'tii-mom/3' && github.actor_id != '' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.actor && inputs.confirmation == 'BUILD_APPROVED_SHA'
+    environment: production
     runs-on: ubuntu-latest
     outputs:
       image_digest: ${{ steps.build.outputs.digest }}
     steps:
+      - name: Check approved image source
+        shell: bash
+        env:
+          APPROVED_SHA: ${{ vars.APPROVED_BUILD_SHA }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          [[ "$CONFIRMATION" == BUILD_APPROVED_SHA ]] || exit 1
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$APPROVED_SHA" ]] || exit 1
       - name: Checkout
         uses: actions/checkout@v6
 
@@ -96,7 +105,7 @@ jobs:
             DATE=${{ steps.image_meta.outputs.date }}
 
   deploy-to-vps:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.ref_protected && github.repository == 'tii-mom/3' && github.actor_id != '' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.actor && inputs.confirmation == 'DEPLOY_PREFLIGHTED_DIGEST'
     runs-on: ubuntu-latest
     environment: production
     steps:

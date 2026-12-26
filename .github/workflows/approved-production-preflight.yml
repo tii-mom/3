@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   backup-and-isolated-restore:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.ref_protected && github.repository == 'tii-mom/3' && github.actor_id != '' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.actor
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30
@@ -33,7 +33,12 @@ jobs:
         env:
           IMAGE_DIGEST: ${{ inputs.image_digest }}
           CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED_SHA: ${{ vars.APPROVED_PREFLIGHT_SHA }}
+          APPROVED_DIGEST: ${{ vars.APPROVED_PREFLIGHT_DIGEST }}
         run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$APPROVED_SHA" ]] || exit 1
+          [[ "$IMAGE_DIGEST" == "$APPROVED_DIGEST" ]] || exit 1
           test "$CONFIRMATION" = 'BACKUP_AND_RESTORE_ONLY' || exit 1
           [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
 

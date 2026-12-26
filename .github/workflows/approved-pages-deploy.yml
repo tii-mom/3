@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.ref_protected && github.repository == 'tii-mom/3' && github.actor_id != '' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.actor
     environment: production
     runs-on: ubuntu-latest
     steps:
