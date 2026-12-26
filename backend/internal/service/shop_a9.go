@@ -397,7 +397,7 @@ func (s *ShopService) createA9PaymentOrder(ctx context.Context, userID, productI
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = lockA9Intent(ctx, tx, userID, "shop", productID); err != nil {
 		return nil, err
 	}
@@ -496,7 +496,7 @@ RETURNING `+a9PaymentSelectColumns,
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		if rows.Err() != nil {
 			return nil, rows.Err()

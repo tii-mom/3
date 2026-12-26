@@ -106,12 +106,15 @@ jobs:
       - name: Validate preflight-approved digest and confirmation
         env:
           IMAGE_DIGEST: ${{ inputs.image_digest }}
+          COMPATIBLE_DIGEST: ${{ vars.APPROVED_COMPATIBLE_FALLBACK_DIGEST }}
           CONFIRMATION: ${{ inputs.confirmation }}
           APPROVED_SHA: ${{ vars.APPROVED_IN_PLACE_SHA }}
           APPROVED_DIGEST: ${{ vars.APPROVED_IN_PLACE_DIGEST }}
         run: |
           test "$CONFIRMATION" = 'DEPLOY_PREFLIGHTED_DIGEST' || exit 1
           [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+
+          [[ "$COMPATIBLE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$COMPATIBLE_DIGEST" != "$IMAGE_DIGEST" ]] || exit 1
 
           # A9 migration cutover must use a separately verified compatible standby.
           # No in-place change without a production approval for this exact pair.
@@ -132,7 +135,8 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           IMAGE_DIGEST: ${{ inputs.image_digest }}
+          COMPATIBLE_DIGEST: ${{ vars.APPROVED_COMPATIBLE_FALLBACK_DIGEST }}
         run: |
           ssh -o BatchMode=yes "$VPS_USER@$VPS_HOST" \
-            "bash -s -- '$IMAGE_DIGEST'" \
+            "bash -s -- '$IMAGE_DIGEST' '$COMPATIBLE_DIGEST'" \
             < deploy/production-deploy.sh

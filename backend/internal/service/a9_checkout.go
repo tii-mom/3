@@ -35,7 +35,7 @@ func lockA9Intent(ctx context.Context, tx a9CheckoutTx, userID int64, kind strin
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if rows.Next() {
 		return infraerrors.Conflict("A9_ORDER_PENDING", "Check your original A9 order or contact support before paying again")
 	}
@@ -49,7 +49,7 @@ func lockedA9Quote(ctx context.Context, tx a9CheckoutTx, minor int64, override s
 	if err != nil {
 		return 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
 			return 0, err

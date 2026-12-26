@@ -93,7 +93,7 @@ func a9QueuedIDs(t *testing.T, db *sql.DB) []int {
 	t.Helper()
 	rows, err := db.Query(a9LocalSQL(a9ReconcileBatchSQL))
 	require.NoError(t, err)
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var ids []int
 	for rows.Next() {
 		var id int
@@ -260,7 +260,7 @@ func TestA9R1CancelRollback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
 			require.NoError(t, err)
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			s := ShopService{db: db}
 			r := a9PaymentRecord{ID: 7, UserID: 5, OrderNo: "order", OrderType: tc.kind, Status: "expired"}
 			now := time.Now()
@@ -330,7 +330,7 @@ func a9ReceiptRowsForTest(state string, when time.Time) *sqlmock.Rows {
 func TestA9R1RecheckNeverReissuesPayload(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	s := ShopService{db: db}
 	for range 2 {
 		mock.ExpectQuery("SELECT .* FROM a9_payments WHERE id").WithArgs(7, 5).WillReturnRows(a9ReceiptRowsForTest("pending", time.Now()))
@@ -347,7 +347,7 @@ func TestA9R1RecheckNeverReissuesPayload(t *testing.T) {
 func TestA9R1ShopGetsOneStockMutationAfterCrash(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	s := ShopService{db: db}
 	stamp := time.Now().UTC().Truncate(time.Microsecond)
 	r := a9PaymentRecord{ID: 7, UserID: 5, OrderNo: "order", OrderType: "shop", Status: "paid", TxHash: "sender", ShopOrderID: sql.NullInt64{Int64: 42, Valid: true}}

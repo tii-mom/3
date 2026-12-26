@@ -67,7 +67,9 @@ func TestOAuthLoginDefersBindingAndTokensUntilTOTP(t *testing.T) {
 			require.Equal(t, "/dashboard", data["redirect"])
 			require.NotContains(t, data, "access_token")
 			require.NotContains(t, data, "refresh_token")
-			temp := data["temp_token"].(string)
+			temp, valid := data["temp_token"].(string)
+			require.True(t, valid)
+			require.NotEmpty(t, temp)
 			require.NotNil(t, cache.loginSessions[temp].PendingOAuthBind)
 			count := func() int {
 				n, err := db.AuthIdentity.Query().Where(authidentity.ProviderTypeEQ(provider), authidentity.UserIDEQ(u.ID)).Count(ctx)

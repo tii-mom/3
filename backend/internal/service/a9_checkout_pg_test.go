@@ -91,7 +91,7 @@ INSERT INTO subscription_plans(id,name,group_id,price,validity_days,for_sale) VA
 	// A concurrent catalog change wins the product lock first.
 	change, e := db.BeginTx(ctx, nil)
 	require.NoError(t, e)
-	defer change.Rollback()
+	defer func() { _ = change.Rollback() }()
 	_, e = change.ExecContext(ctx, "UPDATE shop_products SET price_cny_minor=234,price_a9_override_raw=4321 WHERE id=403")
 	require.NoError(t, e)
 	result := make(chan error, 1)

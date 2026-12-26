@@ -6,15 +6,16 @@ DEPLOY_DIR=${DEPLOY_DIR:-/opt/sub2api-deploy}
 COMPOSE_FILE=${COMPOSE_FILE:-$DEPLOY_DIR/docker-compose.local.yml}
 IMAGE_REPOSITORY=${IMAGE_REPOSITORY:-ghcr.io/tii-mom/3}
 IMAGE_REF=${1:-}
-if [[ -z "$IMAGE_REF" ]]; then
-  printf 'Usage: %s <image-tag-or-sha256-digest>\n' "$0" >&2
-  exit 1
+# The old in-place path is unsafe across the A9 invoice migration.
+# Only a current, independently verified compatible digest can be restored.
+COMPATIBLE_REF=${2:-}
+if [[ $# != 2 || ! "$IMAGE_REF" =~ ^sha256:[0-9a-f]{64}$ ||
+      ! "$COMPATIBLE_REF" =~ ^sha256:[0-9a-f]{64}$ || "$IMAGE_REF" == "$COMPATIBLE_REF" ]]; then
+  printf 'Two distinct approved image digests are required.\n' >&2
+  exit 2
 fi
-if [[ "$IMAGE_REF" == sha256:* ]]; then
-  TARGET_IMAGE="$IMAGE_REPOSITORY@$IMAGE_REF"
-else
-  TARGET_IMAGE="$IMAGE_REPOSITORY:$IMAGE_REF"
-fi
+TARGET_IMAGE="$IMAGE_REPOSITORY@$IMAGE_REF"
+COMPATIBLE_IMAGE="$IMAGE_REPOSITORY@$COMPATIBLE_REF"
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-120}
 
 cd "$DEPLOY_DIR"
@@ -50,34 +51,53 @@ persist_image() {
   fi
 }
 
-previous_image=$(docker inspect sub2api --format '{{.Config.Image}}' 2>/dev/null || true)
+require_compatible_current() {
+  local current
+  current=$(docker inspect sub2api --format '{{.Config.Image}}')
+  if [[ "$current" != "$COMPATIBLE_IMAGE" ]]; then
+    printf 'Current image has no matching compatibility approval. Deployment blocked.\n' >&2
+    exit 1
+  fi
+}
+
+require_compatible_current
 export SUB2API_IMAGE="$TARGET_IMAGE"
-
 docker pull "$TARGET_IMAGE"
-docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate sub2api
+require_compatible_current
 
-deadline=$((SECONDS + HEALTH_TIMEOUT))
-while (( SECONDS < deadline )); do
-  status=$(docker inspect sub2api --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' 2>/dev/null || true)
-  if [[ "$status" == "healthy" ]]; then
-    persist_image "$TARGET_IMAGE"
-    printf 'Deployed %s successfully.\n' "$TARGET_IMAGE"
-    exit 0
-  fi
-  if [[ "$status" == "unhealthy" || "$status" == "exited" || "$status" == "dead" ]]; then
-    break
-  fi
-  sleep 3
-done
+start_healthy() {
+  local deadline status current
+  docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate sub2api || return 1
+  deadline=$((SECONDS + HEALTH_TIMEOUT))
+  while (( SECONDS < deadline )); do
+    current=$(docker inspect sub2api --format '{{.Config.Image}}') || return 1
+    [[ "$current" == "$SUB2API_IMAGE" ]] || return 1
+    status=$(docker inspect sub2api --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}') || return 1
+    case "$status" in
+      healthy) return 0 ;;
+      unhealthy|exited|dead) return 1 ;;
+    esac
+    sleep 3
+  done
+  return 1
+}
 
-printf 'Deployment failed health checks for %s.\n' "$TARGET_IMAGE" >&2
-docker logs --tail 100 sub2api >&2 || true
-
-if [[ -n "$previous_image" ]]; then
-  printf 'Rolling back to %s.\n' "$previous_image" >&2
-  persist_image "$previous_image"
-  export SUB2API_IMAGE="$previous_image"
-  docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate sub2api
+if start_healthy; then
+  persist_image "$TARGET_IMAGE"
+  printf 'Deployed %s successfully.\n' "$TARGET_IMAGE"
+  exit 0
 fi
-
+printf 'Deployment failed. Checking current image before recovery.\n' >&2
+current=$(docker inspect sub2api --format '{{.Config.Image}}')
+if [[ "$current" != "$TARGET_IMAGE" ]]; then
+  printf 'Unexpected image. Stop for operator review.\n' >&2
+  exit 1
+fi
+export SUB2API_IMAGE="$COMPATIBLE_IMAGE"
+if start_healthy; then
+  persist_image "$COMPATIBLE_IMAGE"
+  printf 'Recovered verified compatible image. Deployment still failed.\n' >&2
+else
+  printf 'Recovery failed. Operator intervention required.\n' >&2
+fi
 exit 1

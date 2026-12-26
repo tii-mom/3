@@ -32,6 +32,8 @@ func (syntheticTotpEncryptor) Decrypt(value string) (string, error) { return val
 func TestTotpReplayAcrossTwoInstances(t *testing.T) {
 	ctx := context.Background()
 	mr := miniredis.RunT(t)
+	now := time.Now()
+	mr.SetTime(now.Add(-3 * time.Minute))
 	key, err := totp.Generate(totp.GenerateOpts{Issuer: "local", AccountName: "test@example.invalid"})
 	require.NoError(t, err)
 	secret := key.Secret()
@@ -44,6 +46,7 @@ func TestTotpReplayAcrossTwoInstances(t *testing.T) {
 		caches[i] = NewTotpCache(rdb)
 		services[i] = service.NewTotpService(repo, syntheticTotpEncryptor{}, caches[i], nil, nil, nil)
 	}
+	mr.SetTime(now)
 	var sessions [12]string
 	for i := range sessions {
 		sessions[i], err = services[i%2].CreateLoginSession(ctx, 19, "test@example.invalid")
@@ -91,4 +94,41 @@ func TestTotpReplayAcrossTwoInstances(t *testing.T) {
 	require.Error(t, err)
 	mr.Close()
 	require.ErrorIs(t, services[0].VerifyCode(ctx, 19, code), service.ErrServiceUnavailable)
+}
+
+func TestTotpRecoveryRequiresNewEpochAndFreshSession(t *testing.T) {
+	ctx := context.Background()
+	mr := miniredis.RunT(t)
+	now := time.Now()
+	mr.SetTime(now.Add(-3 * time.Minute))
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1})
+	t.Cleanup(func() { _ = rdb.Close() })
+	cache := NewTotpCache(rdb)
+	mr.SetTime(now)
+	require.NoError(t, cache.SetLoginSession(ctx, "old", &service.TotpLoginSession{UserID: 19}, 5*time.Minute))
+	// Lose the epoch while an unconsumed login still exists.
+	require.NoError(t, rdb.Del(ctx, totpEpochKey).Err())
+	_, err := cache.GetLoginSession(ctx, "old")
+	require.Error(t, err)
+	mr.SetTime(now.Add(120 * time.Second))
+	require.Error(t, cache.SetLoginSession(ctx, "early", &service.TotpLoginSession{UserID: 19}, time.Minute))
+	ok, err := cache.ConsumeVerification(ctx, 19, "old-proof", "")
+	require.Error(t, err)
+	require.False(t, ok)
+	mr.SetTime(now.Add(121 * time.Second))
+	require.True(t, mr.Exists(totpLoginKeyPrefix+"old"))
+	stale, err := cache.GetLoginSession(ctx, "old")
+	require.NoError(t, err)
+	require.Nil(t, stale)
+	ok, err = cache.ConsumeVerification(ctx, 19, "new-proof", "old")
+	require.NoError(t, err)
+	require.False(t, ok)
+	require.NoError(t, cache.SetLoginSession(ctx, "fresh", &service.TotpLoginSession{UserID: 19}, time.Minute))
+	ok, err = cache.ConsumeVerification(ctx, 19, "new-proof", "fresh")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, rdb.Set(ctx, totpEpochKey, "corrupt", 0).Err())
+	ok, err = cache.ConsumeVerification(ctx, 19, "other-proof", "")
+	require.Error(t, err)
+	require.False(t, ok)
 }

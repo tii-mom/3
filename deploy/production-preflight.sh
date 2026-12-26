@@ -165,7 +165,57 @@ if ! docker run --rm --network "$restore_network" --entrypoint /app/financialgat
   exit 1
 fi
 
-if ! jq -e '(.migrations_after_first > 0) and (.migrations_after_first == .migrations_after_second) and (.reconciliation | type == "object" and length > 0 and all(.[]; . == 0))' "$report_path" >/dev/null; then
+# Pin the exact contract independently of the image under test.
+# The entire script runs on stdin over SSH, so keep the contract inline.
+if ! jq -se '
+  [
+    "credit_bucket_balance_mismatch",
+    "duplicate_distribution_commission",
+    "invalid_distribution_relation",
+    "migration_audit_unreconciled",
+    "negative_distribution_wallet",
+    "negative_partner_wallet",
+    "negative_wholesale_wallet",
+    "open_reconciliation_issues",
+    "partially_deducted_commission_base_mismatch",
+    "reversed_recharge_without_single_reversal",
+    "shop_order_deduction_identity",
+    "unrefunded_shop_wallet_deduction",
+    "voucher_without_ledger"
+] as $metrics |
+  {
+    "175_disable_refunds_platform_wide.sql": "67ac25f240a4a222de4e8aba87a71c13a16dd63e816ebac024328735c1acf428",
+    "176_credit_accounts_and_vouchers.sql": "082759dec1ce5cae4661602663514f86fdcfc7a6975cb75e6f3c5f6ad177561f",
+    "177_distribution_program.sql": "9b5febfd91c843bcae5d034fa5cacb10518c858de2b51644bb3670320d48c24b",
+    "178_saas_control_plane.sql": "9168db6f624858324788fd906fe409c6760c5a03d4a8eedf6c00855a98aa5f1b",
+    "179_financial_runtime_controls.sql": "07559630708086ee4b39db5c7da7d6034724c343dfc4223cc1299d885627d870",
+    "180_distribution_reversals.sql": "f1885f5317db7e5d12b529fd84820df4b6137952d48bee32b8c1d6d4381e07f2",
+    "188_compute_company_t0.sql": "284157b891a6503f80e0cbb7fcceb38687330c544564a32a958a912e326ccb77",
+    "189_distribution_conversion_idempotency_scope.sql": "163a4d49ab98fe609bf0818ac23a90148e33e0ab0582a31e61b321044bf39202",
+    "190_distribution_purchase_multiplier.sql": "f7c7bd0c4416d6a3ae570914976b57faa2e070e12c1905419c0bdd0670ea07f4",
+    "191_reconcile_legacy_credit_balances.sql": "2e77afc5fa8b33d3f0d26ec9ed3ac3f19b21aae993ceb2e2353c6e6ca12344e3",
+    "194_resolve_stale_reconciliation_issues.sql": "5152cbd3622b0afb032944421981f43c9a307a781fee7c8191907c872a3caf80",
+    "195_resolve_currently_balanced_reconciliation_issues.sql": "2c1fc010411a97fbb5b3ba203b580928dd910a48ce8f115e1171193292c86eea",
+    "196_resolve_post_rollout_balanced_reconciliation_issues.sql": "c2413a7bf2dd61e1962703e9c07375a0e581400d21e67db7313ec6ac251aa740",
+    "197_resolve_balanced_reconciliation_issues.sql": "704a4a02897d3f0f2a75b5d8047407df9e3ec581c9955748d0c2e90d2effa596",
+    "205_balance_voucher_idempotency.sql": "189869889beca89dac8db5474e32798f8291fe33e10b20b0ecde610708673bdd",
+    "211_promotion_single_level.sql": "5e8fcbbd4c5dda225ceacff2a3cf6ee99d47a6ecec2792a71d61dbcbb6513c9d",
+    "212_promotion_drop_tiers.sql": "4e8ffb550452686689f33fbd3482c3251e5dd48d30fd288995db90482217cc43",
+    "213_shop_wallet_deduction.sql": "630b138fb3be3acf9c9f175281bb550f578cb890a16889e82aab69201335c9ae",
+    "217_a9_wallet_token_payment.sql": "8b40a7f2c69c3c43ea44f9671266512453630bc96fa2d3af31b63fe24fe22bc9",
+    "218_a9_strict_finality_evidence.sql": "d23749a2984d220d882981b560cac51a2ca53536c989fdb2f8e293ebf2e1fce1",
+    "219_a9_universal_payment_invoices.sql": "5d3b4586a9f48be70e16efcb56916389bd034c19e8b1ff7755289899a0e67728",
+    "220_a9_once_and_reconcile.sql": "fa8f4c8ab5ab4db68e5d01509fddb6b9a4ade3475fb88b107743fd771c4655db",
+    "221_a9_invoice_quote.sql": "5f3606a36a2f59abb97b7765bf795c31a0076d457621093a20367c397f70f041"
+} as $checksums |
+  length == 1 and (.[0] |
+    (.migrations_after_first | type == "number" and floor == . and . >= ($checksums | length)) and
+    (.migrations_after_first == .migrations_after_second) and
+    (.required_migrations == ($checksums | keys)) and
+    (.verified_migration_checksums == $checksums) and
+    (.reconciliation | type == "object" and keys == $metrics and all(.[]; type == "number" and . == 0))
+  )
+' "$report_path" >/dev/null; then
   printf 'Financial reconciliation failed; report retained at %s.\n' "$report_path" >&2
   exit 1
 fi

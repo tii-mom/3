@@ -62,12 +62,16 @@ func TestA9PasswordAndWalletShareSecondFactor(t *testing.T) {
 	pw := password()
 	require.Equal(t, http.StatusOK, pw.Code)
 	assertNoSession(pw)
-	pwToken := decodeJSONResponseData(t, pw)["temp_token"].(string)
+	pwToken, valid := decodeJSONResponseData(t, pw)["temp_token"].(string)
+	require.True(t, valid)
+	require.NotEmpty(t, pwToken)
 	wc, wallet := walletLoginContext("/api/v1/auth/a9/verify", nil)
 	h.completeA9Login(wc, oauthPendingFlowServiceUser(u))
 	require.Equal(t, http.StatusOK, wallet.Code)
 	assertNoSession(wallet)
-	walletToken := decodeJSONResponseData(t, wallet)["temp_token"].(string)
+	walletToken, valid := decodeJSONResponseData(t, wallet)["temp_token"].(string)
+	require.True(t, valid)
+	require.NotEmpty(t, walletToken)
 	require.NotEqual(t, pwToken, walletToken)
 	// Select an old code that does not accidentally collide with a valid slot.
 	var old string

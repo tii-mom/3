@@ -82,3 +82,54 @@ jobs:
           version: v2.14.0
           args: --timeout=30m
           working-directory: backend
+
+  a9-isolated:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Reject incomplete reports and unapproved rollback images
+        run: python3 deploy/tests/a9-approval-test.py
+      - name: Build isolated test executables
+        working-directory: backend
+        run: |
+          go test -tags=unit -c -o "$RUNNER_TEMP/redis-check" ./internal/repository
+          go test -tags=unit -c -o "$RUNNER_TEMP/pg-check" ./internal/service
+          go build -o "$RUNNER_TEMP/financial-check" ./cmd/financialgate
+          chmod 755 "$RUNNER_TEMP/"{redis,pg,financial}-check
+      - name: Exercise six required PostgreSQL 18 cases on private Unix sockets
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --user postgres -e A9_R1_EPHEMERAL_PG18=1 \
+            -v "$RUNNER_TEMP/pg-check:/check:ro" --entrypoint /check postgres:18-trixie \
+            -test.v -test.run 'Postgres18' | tee "$RUNNER_TEMP/pg.log"
+          test "$(grep -c '^--- PASS: .*Postgres18' "$RUNNER_TEMP/pg.log")" -eq 6
+          ! grep -q '^--- SKIP:' "$RUNNER_TEMP/pg.log"
+      - name: Reconcile synthetic orders and check all required migration checksums
+        run: |
+          set -euo pipefail
+          id=$(docker run -d --rm --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=fixture \
+            -v "$RUNNER_TEMP/financial-check:/check:ro" postgres:18-trixie)
+          trap 'docker stop "$id" >/dev/null' EXIT
+          for i in {1..40}; do
+            if docker exec "$id" pg_isready -h 127.0.0.1 -U postgres -d fixture; then break; fi
+            sleep 1
+          done
+          docker exec --user postgres "$id" /check -database-url 'postgres://postgres@127.0.0.1/fixture?sslmode=disable' \
+            -run-scenarios -stress-orders 100 -stress-concurrency 4 > "$RUNNER_TEMP/report.json"
+          python3 deploy/tests/a9-approval-test.py "$RUNNER_TEMP/report.json"
+          jq '{migrations_after_first,migrations_after_second,scenarios,reconciliation}' "$RUNNER_TEMP/report.json"
+      - name: Test full loss of Redis 8.4 with two services and a real cooldown
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --user redis -e A9_DISPOSABLE_REDIS84=1 \
+            -v "$RUNNER_TEMP/redis-check:/check:ro" --entrypoint /check redis:8.4 \
+            -test.v -test.timeout 4m -test.run '^TestTotpFullLossRedis84$' | tee "$RUNNER_TEMP/redis.log"
+          grep -q '^--- PASS: TestTotpFullLossRedis84' "$RUNNER_TEMP/redis.log"
