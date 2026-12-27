@@ -57,3 +57,23 @@ export function formatPaymentAmount(amount: number, currency?: string | null, lo
     return `${normalized} ${(Number.isFinite(amount) ? amount : 0).toFixed(fractionDigits)}`
   }
 }
+
+// Mirror the server's decimal multiplication and Round(2) for positive
+// balance credits and USD → CNY conversions. Never multiply floats first.
+export function previewConvertedAmount(amount: number, rate: number): number {
+  if (!Number.isFinite(amount) || !Number.isFinite(rate) || amount <= 0 || rate <= 0) return 0
+  function decimal(value: number) {
+    const [coefficient, exponent = '0'] = value.toString().split('e')
+    const [whole, fraction = ''] = coefficient.split('.')
+    return { digits: BigInt(whole + fraction), scale: fraction.length - Number(exponent) }
+  }
+  const a = decimal(amount)
+  const b = decimal(rate)
+  const product = a.digits * b.digits
+  const shift = a.scale + b.scale - 2
+  const divisor = 10n ** BigInt(Math.max(0, shift))
+  const cents = shift <= 0
+    ? product * 10n ** BigInt(-shift)
+    : (product + divisor / 2n) / divisor
+  return Number(cents) / 100
+}

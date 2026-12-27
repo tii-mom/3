@@ -1163,3 +1163,52 @@
     transform: none !important;
   }
 }
+
+/* Content navigation and endpoint browser */
+.docs-page .docs-hero__meta code { font-size: 12px; }
+.docs-page .docs-toc a { font-size: 13px; line-height: 1.6; padding-block: 9px; }
+.docs-page .docs-toc p { font-size: 11px; }
+.docs-page .docs-lead { font-size: 15px; line-height: 1.85; }
+.docs-page .docs-section + .docs-section { border-top: 1px solid var(--ui-line); padding-top: 38px; }
+.docs-page .docs-back { font-size: 13px; }
+.docs-search, .docs-search label, .docs-path-row, .docs-no-results {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.docs-search { margin-top: 22px; color: var(--ui-muted); font-size: 12px; }
+.docs-search label {
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  padding-inline: 12px;
+  background: var(--ui-surface);
+  min-width: 0;
+  width: min(330px, 100%);
+}
+.docs-search label:focus-within { border-color: var(--ui-link); box-shadow: 0 0 0 3px var(--ui-brand-soft); }
+.docs-search input { width: 100%; min-height: 44px; font-size: 14px; color: var(--ui-ink); outline: none; background: transparent; min-width: 0; }
+.docs-search span, .docs-search svg { flex: none; }
+.docs-no-results { padding: 20px; border: 1px dashed var(--ui-line); margin-block: 15px; border-radius: 12px; font-size: 14px; }
+.docs-no-results button { color: var(--ui-link); font-weight: 600; padding: 8px; }
+.docs-page .docs-table { font-size: 13px; }
+.docs-page .docs-table th { font-size: 12px; }
+.docs-page .docs-table td { vertical-align: middle; }
+.docs-page .docs-table tbody tr:hover { background: var(--ui-surface-muted); }
+.docs-page .docs-method { font-size: 11px; padding: 4px 8px; }
+.docs-page .docs-path { font-size: 12px; }
+.docs-path-row .api-copy { width: 34px; min-height: 34px; }
+@media (max-width: 760px) {
+  .docs-search input { font-size: 16px; }
+  .docs-search label { gap: 6px; padding-inline: 8px; }
+  .docs-search { flex-wrap: wrap; }
+  .docs-page .docs-table, .docs-page .docs-table tbody { display: block; min-width: 0; }
+  .docs-page .docs-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .docs-page .docs-table tr { display: grid; grid-template-columns: auto minmax(0,1fr); padding: 14px; gap: 6px 10px; align-items: center; }
+  .docs-page .docs-table tr + tr { border-top: 1px solid var(--ui-line); }
+  .docs-page .docs-table td { display: block; padding: 0; border: 0; }
+  .docs-page .docs-table td:nth-child(n+3) { grid-column: 1/-1; }
+  .docs-page .docs-table td:nth-child(3) { font-size: 15px; font-weight: 650; }
+  .docs-page .docs-path { white-space: normal; overflow-wrap: anywhere; }
+  .docs-path-row .api-copy { width: 40px; min-height: 40px; }
+}

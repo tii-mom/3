@@ -2,6 +2,7 @@
   <AppLayout>
     <div class="space-y-6">
       <section
+        v-if="subscriptions.length > 0"
         class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-900"
       >
         <div class="grid gap-0 xl:grid-cols-[1.25fr_0.75fr]">
@@ -137,7 +138,7 @@
         </div>
       </div>
 
-      <div v-else-if="subscriptions.length === 0" class="overflow-hidden rounded-3xl border border-slate-200 bg-white p-12 text-center shadow-sm dark:border-dark-700 dark:bg-dark-900">
+      <div v-else-if="subscriptions.length === 0" class="overflow-hidden rounded-3xl border border-slate-200 bg-white px-5 py-10 text-center sm:p-12 shadow-sm dark:border-dark-700 dark:bg-dark-900">
         <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-primary-500/10 text-primary-600 dark:bg-primary-500/15 dark:text-primary-300">
           <Icon name="creditCard" size="xl" />
         </div>
@@ -145,7 +146,7 @@
           {{ t('userSubscriptions.noActiveSubscriptions') }}
         </h3>
         <p class="mx-auto max-w-lg text-sm leading-6 text-slate-500 dark:text-dark-400">
-          {{ t('userSubscriptions.noActiveSubscriptionsDesc') }}
+          {{ t('common.subscriptionHint') }}
         </p>
         <div class="mt-6 flex justify-center">
           <button

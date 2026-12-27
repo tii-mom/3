@@ -390,6 +390,16 @@ describe('useAppStore', () => {
       consoleError.mockRestore()
     })
 
+    it.each(['3API', ' 3api ', '3api.shop', 'sub2api'])('unifies the public symbol for %s', (site_name) => {
+      window.__APP_CONFIG__ = { site_name, site_logo: '/retired.png' } as PublicSettings
+      const store = useAppStore()
+      expect(store.initFromInjectedConfig()).toBe(true)
+      expect(store.siteLogo).toBe('/logo.svg')
+      expect(store.siteName).toBe('3API')
+      expect(store.cachedPublicSettings?.site_logo).toBe('/logo.svg')
+      expect(window.__APP_CONFIG__?.site_logo).toBe('/logo.svg')
+    })
+
     it('从 window.__APP_CONFIG__ 初始化', () => {
       const windowAny = window as any
       windowAny.__APP_CONFIG__ = {

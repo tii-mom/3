@@ -28,9 +28,9 @@
         <div v-else class="relative isolate flex min-h-56 items-center overflow-hidden bg-slate-950 p-6 text-white sm:p-10">
           <div class="shop-landscape absolute inset-0" aria-hidden="true"></div>
           <div class="relative max-w-2xl">
-            <p class="mb-3 inline-flex rounded-full border border-primary-200/30 bg-primary-300/15 px-3 py-1 text-sm font-semibold text-primary-100 shadow-sm">3API 商城</p>
-            <h1 class="text-2xl font-bold tracking-tight text-white sm:text-4xl">购买平台商品，付款后等待后台处理</h1>
-            <p class="mt-3 max-w-xl text-sm font-medium leading-6 text-slate-200 sm:text-base">精选平台商品，支付成功后生成订单；管理员处理发货，推广返点进入你的推广钱包。</p>
+            <p class="shop-brand"><img src="/logo.svg" width="23" height="23" alt="" /> 3API 商城</p>
+            <h1 class="text-2xl font-bold tracking-tight text-white sm:text-4xl">会员与数字服务</h1>
+            <p class="mt-3 max-w-xl text-sm font-medium leading-6 text-slate-200 sm:text-base">按需选择套餐，付款后可在下方跟踪交付进度。推广返点会存入你的推广钱包。</p>
           </div>
         </div>
       </section>
@@ -38,7 +38,7 @@
       <section class="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
         <div>
           <h2 class="text-xl font-bold text-gray-950 dark:text-white">精选商品</h2>
-          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">与官网首页同一套商品。选择商品后直接付款，支付成功后会进入订单，等待管理员处理发货。</p>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">与官网同步在售，具体价格和交付方式请查看商品说明。</p>
           <p
             v-if="walletEligible"
             class="mt-2 inline-flex items-center gap-1.5 rounded-full border border-primary-200 bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-700 dark:border-primary-500/20 dark:bg-primary-500/10 dark:text-primary-300"
@@ -46,7 +46,7 @@
             返点余额 ¥{{ formatMoney(walletAvailableMinor) }} 可在下单时抵扣
           </p>
         </div>
-        <select v-if="paymentMethods.length > 0" v-model="paymentType" class="input-field min-w-40">
+        <select v-if="paymentMethods.length > 0" v-model="paymentType" aria-label="支付方式" class="input-field min-w-40">
           <option v-for="method in paymentMethods" :key="method" :value="method">{{ paymentLabel(method) }}</option>
         </select>
         <div v-else class="rounded-2xl border border-primary-200 bg-primary-50 px-4 py-2 text-sm font-semibold text-primary-700 dark:border-primary-500/20 dark:bg-primary-500/10 dark:text-primary-300">
@@ -54,7 +54,7 @@
         </div>
       </section>
 
-      <div v-if="catalogTabs.length > 2" class="flex flex-wrap gap-2">
+      <div v-if="catalogTabs.length > 2" class="shop-filters" role="group" aria-label="筛选商城商品">
         <button
           v-for="tab in catalogTabs"
           :key="tab.value"
@@ -63,25 +63,12 @@
           :class="catalogTab === tab.value
             ? 'bg-primary-600 text-white shadow-sm'
             : 'border border-gray-200 bg-white text-gray-600 hover:border-primary-200 hover:text-primary-600 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300'"
+          :aria-pressed="catalogTab === tab.value"
           @click="catalogTab = tab.value"
         >
           {{ tab.label }}
         </button>
       </div>
-
-      <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-dark-700 dark:bg-dark-900">
-        <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <p class="text-sm font-semibold text-gray-500 dark:text-gray-400">售后服务</p>
-            <h2 class="mt-1 text-lg font-bold text-gray-950 dark:text-white">购买后需要帮助，可以联系平台客服</h2>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">付款、发货、安装、使用问题，都可以通过下面的客服信息处理。</p>
-          </div>
-          <div class="rounded-2xl border border-primary-200 bg-white/85 px-4 py-3 text-sm shadow-sm dark:border-dark-700 dark:bg-dark-800">
-            <div class="text-xs font-semibold text-gray-500 dark:text-gray-400">客服信息</div>
-            <div class="mt-1 whitespace-pre-wrap break-words font-semibold text-gray-950 dark:text-white">{{ afterSalesContact || '管理员暂未填写客服联系方式，请前往后台系统设置补充。' }}</div>
-          </div>
-        </div>
-      </section>
 
       <div v-if="loading" class="shop-grid">
         <div v-for="i in 8" :key="i" class="h-80 animate-pulse rounded-2xl bg-gray-100 dark:bg-dark-800"></div>
@@ -120,6 +107,20 @@
           </button>
         </div>
       </div>
+
+      <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-dark-700 dark:bg-dark-900">
+        <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div>
+            <p class="text-sm font-semibold text-gray-500 dark:text-gray-400">售后服务</p>
+            <h2 class="mt-1 text-lg font-bold text-gray-950 dark:text-white">需要帮助？联系平台客服</h2>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">付款、发货、安装、使用问题，都可以通过下面的客服信息处理。</p>
+          </div>
+          <div class="rounded-2xl border border-primary-200 bg-white/85 px-4 py-3 text-sm shadow-sm dark:border-dark-700 dark:bg-dark-800">
+            <div class="text-xs font-semibold text-gray-500 dark:text-gray-400">客服信息</div>
+            <div class="mt-1 whitespace-pre-wrap break-words font-semibold text-gray-950 dark:text-white">{{ afterSalesContact || '客服联系方式暂未公布' }}</div>
+          </div>
+        </div>
+      </section>
 
       <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-dark-700 dark:bg-dark-900">
         <div class="mb-4 flex items-center justify-between">
@@ -960,6 +961,17 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.shop-brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; color: white; margin-bottom: 16px; }
+.shop-filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.shop-filters button { min-height: 42px; border-radius: 10px; }
+.shop-filters button[aria-pressed="true"] { background: var(--ui-ink); color: var(--ui-surface); }
+.shop-grid__item { min-width: 0; }
+.shop-grid__item :deep(.tier-card) { flex: 1; }
+@media (max-width: 640px) {
+  .shop-filters { flex-wrap: nowrap; overflow-x: auto; padding: 4px 0; scroll-snap-type: x proximity; }
+  .shop-filters button { flex: none; scroll-snap-align: start; }
+}
+
 .shop-landscape {
   background: linear-gradient(90deg, #171718 25%, #171718ef 45%, transparent 86%), url('/membership.webp') 103% 45% / 48% auto no-repeat, #242425;
 }
@@ -971,7 +983,7 @@ onMounted(() => {
 .shop-grid {
   display: grid;
   gap: 20px;
-  grid-template-columns: repeat(auto-fit, minmax(228px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 234px), 1fr));
 }
 
 .shop-grid__item {

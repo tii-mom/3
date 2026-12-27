@@ -1,6 +1,10 @@
 <template>
   <aside
     id="app-sidebar"
+    ref="panelRef"
+    :inert="isMobile && !mobileOpen"
+    @keydown.esc="dismissSidebar"
+    @keydown.tab="keepFocusInside"
     aria-label="Main navigation"
     class="sidebar app-sidebar-redesign"
     :class="[
@@ -13,12 +17,13 @@
       <!-- Custom Logo or Default Logo -->
       <router-link
         :to="homePath"
+        :aria-label="siteName"
         class="sidebar-logo flex h-9 w-9 items-center justify-center overflow-hidden rounded-lg transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40"
         @click="handleMenuItemClick(homePath)"
       >
-        <img v-if="settingsLoaded" :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
+        <img :src="siteLogo" :alt="siteName" class="h-full w-full object-contain" />
       </router-link>
-      <div class="sidebar-brand" :class="{ 'sidebar-brand-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
+      <div class="sidebar-brand" :class="{ 'sidebar-brand-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'" :inert="sidebarCollapsed">
         <router-link
           :to="homePath"
           class="sidebar-brand-title text-lg font-bold text-gray-900 transition-colors hover:text-primary-600 dark:text-white dark:hover:text-primary-400"
@@ -29,16 +34,56 @@
         <!-- Version Badge -->
         <VersionBadge :version="siteVersion" />
       </div>
+      <button v-if="isMobile" type="button" class="close-drawer" :aria-label="t('common.close')" @click="closeMobile">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.6">
+          <path d="M3 3l12 12M3 15L15 3" />
+        </svg>
+      </button>
     </div>
+
+    <label v-if="!sidebarCollapsed && (isAdmin || !appStore.backendModeEnabled)" class="nav-search">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65">
+        <circle cx="8.5" cy="8.5" r="5.8" /><path d="m13 13 5 5" />
+      </svg>
+      <input
+        ref="searchRef"
+        v-model="search"
+        type="search"
+        autocomplete="off"
+        :aria-label="searchLabel"
+        :placeholder="searchLabel"
+        @keydown.down.prevent="focusFirstMatch"
+        @keydown.enter="activateFirstMatch"
+        @keydown.esc.stop="resetSearch"
+      />
+      <kbd v-if="!search && !isMobile" aria-hidden="true">/</kbd>
+    </label>
 
     <!-- Navigation -->
     <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
+      <template v-if="query">
+        <p v-if="!matches.length" class="px-3 py-4 text-sm text-zinc-300" role="status">{{ t('common.noOptionsFound') }}</p>
+        <router-link
+          v-for="item in matches"
+          :key="item.path"
+          :to="item.path"
+          class="sidebar-link mb-1"
+          :class="navLinkClasses(item)"
+          @click="handleMenuItemClick(item.path)"
+        >
+          <span class="sidebar-link__icon">
+            <span v-if="item.iconSvg" class="sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
+            <component :is="item.icon" v-else class="h-5 w-5" />
+          </span>
+          <span class="sidebar-label">{{ item.label }}</span>
+        </router-link>
+      </template>
       <!-- Admin View: Admin menu first, then personal menu -->
-      <template v-if="isAdmin">
+      <template v-else-if="isAdmin">
         <!-- Admin Section (按功能分组，每个图标包进品牌色块) -->
         <div v-for="group in adminNavGroups" :key="group.title" class="sidebar-section">
           <div class="sidebar-section-title" :class="{ 'sidebar-section-title-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
-            <span class="sidebar-section-title-text" :class="{ 'sidebar-section-title-text-collapsed': sidebarCollapsed }">{{ group.title }}</span>
+            <span class="sidebar-section-title-text" :class="{ 'sidebar-section-title-text-collapsed': sidebarCollapsed }">{{ groupTitle(group.title) }}</span>
           </div>
           <template v-for="item in group.items" :key="item.path">
             <!-- Collapsible group (has children) -->
@@ -50,7 +95,9 @@
                   'sidebar-link-active': isGroupActive(item) && !isGroupExpanded(item),
                   'sidebar-link-collapsed': sidebarCollapsed
                 }"
+                :aria-label="item.label"
                 :title="sidebarCollapsed ? item.label : undefined"
+                :aria-expanded="!sidebarCollapsed && isGroupExpanded(item)"
                 @click="handleGroupClick(item)"
               >
                 <span class="sidebar-link__icon">
@@ -91,6 +138,7 @@
               :to="item.path"
               class="sidebar-link mb-1"
               :class="navLinkClasses(item)"
+              :aria-label="item.label"
               :title="sidebarCollapsed ? item.label : undefined"
               :id="
                 item.path === '/admin/accounts'
@@ -126,6 +174,7 @@
             :to="item.path"
             class="sidebar-link mb-1"
             :class="navLinkClasses(item)"
+            :aria-label="item.label"
             :title="sidebarCollapsed ? item.label : undefined"
             :data-tour="item.path === '/keys' ? 'sidebar-my-keys' : undefined"
             @click="handleMenuItemClick(item.path)"
@@ -148,6 +197,7 @@
             :to="item.path"
             class="sidebar-link mb-1"
             :class="navLinkClasses(item)"
+            :aria-label="item.label"
             :title="sidebarCollapsed ? item.label : undefined"
             :data-tour="item.path === '/keys' ? 'sidebar-my-keys' : undefined"
             @click="handleMenuItemClick(item.path)"
@@ -163,7 +213,7 @@
     </nav>
 
     <!-- Bottom Section -->
-    <div class="mt-auto border-t border-gray-100 p-3 dark:border-dark-800">
+    <div class="nav-footer mt-auto border-t border-gray-100 p-3 dark:border-dark-800">
       <!-- Theme Toggle -->
       <button
         @click="toggleTheme"
@@ -182,6 +232,7 @@
 
       <!-- Collapse Button -->
       <button
+        v-if="!isMobile"
         @click="toggleSidebar"
         class="sidebar-link w-full"
         :class="{ 'sidebar-link-collapsed': sidebarCollapsed }"
@@ -207,6 +258,8 @@
 </template>
 
 <script setup lang="ts">
+import { isProductSite } from '@/constants/brand'
+import { useTheme } from '@/composables/useTheme'
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -254,7 +307,7 @@ function applyFeatureFlags(items: NavItem[]): NavItem[] {
   return out
 }
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const route = useRoute()
 const router = useRouter()
@@ -264,11 +317,23 @@ const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 
-const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
+const isMobile = ref(window.innerWidth < 1024)
+const sidebarCollapsed = computed(() => !isMobile.value && appStore.sidebarCollapsed)
+const panelRef = ref<HTMLElement | null>(null)
+const searchRef = ref<HTMLInputElement | null>(null)
+const search = ref('')
+const searchLabel = computed(() => locale.value?.startsWith('zh') ? '搜索菜单' : 'Find a page')
+const query = computed(() => sidebarCollapsed.value ? '' : search.value.trim().toLowerCase())
+const englishGroups: Record<string, string> = {
+  '概览': 'Overview', '商城': 'Store', '推广与财务': 'Growth & finance', '用户与组织': 'People',
+  '渠道': 'Channels', '运维与安全': 'Operations & security', '系统': 'System', '其它': 'Other'
+}
+const groupTitle = (title: string) => locale.value?.startsWith('zh') ? title : (englishGroups[title] || title)
 const mobileOpen = computed(() => appStore.mobileOpen)
 const isAdmin = computed(() => authStore.isAdmin)
 const sidebarNavRef = ref<HTMLElement | null>(null)
-const isDark = ref(document.documentElement.classList.contains('dark'))
+const { isDark, toggleTheme, syncThemeFromDOM } = useTheme()
+syncThemeFromDOM()
 
 const homePath = computed(() => (isAdmin.value ? '/admin/dashboard' : '/dashboard'))
 
@@ -277,9 +342,11 @@ const expandedGroups = ref<Set<string>>(new Set())
 
 // Site settings from appStore (cached, no flicker)
 const siteName = computed(() => appStore.siteName)
-const siteLogo = computed(() => sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
+const siteLogo = computed(() => {
+  if (!appStore.publicSettingsLoaded || isProductSite(siteName.value)) return '/logo.svg'
+  return sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }) || '/logo.svg'
+})
 const siteVersion = computed(() => appStore.siteVersion)
-const settingsLoaded = computed(() => appStore.publicSettingsLoaded)
 
 // SVG Icon Components
 const DashboardIcon = {
@@ -908,21 +975,98 @@ const adminNavGroups = computed(() => {
   return groups
 })
 
+// Only flatten entries that passed the existing permissions and feature filters.
+const matches = computed(() => {
+  if (!query.value) return []
+  const items = isAdmin.value
+    ? [...adminNavItems.value, ...(authStore.isSimpleMode ? [] : personalNavItems.value)]
+    : appStore.backendModeEnabled ? [] : userNavItems.value
+  const results = new Map<string, NavItem>()
+  for (const item of items) {
+    const children = item.children ?? []
+    for (const link of item.expandOnly ? children : [item, ...children]) {
+      if ([item.label, link.label, link.path].some(value => value.toLowerCase().includes(query.value))) {
+        results.set(link.path, link)
+      }
+    }
+  }
+  return [...results.values()]
+})
+
+function firstLink() {
+  return sidebarNavRef.value?.querySelector<HTMLAnchorElement>('a[href]')
+}
+
+function focusFirstMatch() {
+  firstLink()?.focus()
+}
+
+function activateFirstMatch(event: KeyboardEvent) {
+  if (!event.isComposing && query.value) firstLink()?.click()
+}
+
+function resetSearch() {
+  if (search.value) search.value = ''
+  else if (isMobile.value) closeMobile()
+  else searchRef.value?.blur()
+}
+
+function dismissSidebar() {
+  if (query.value) {
+    search.value = ''
+    searchRef.value?.focus()
+  } else if (isMobile.value) closeMobile()
+}
+
+function focusSearch(event: KeyboardEvent) {
+  if (event.key !== '/' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+    event.isComposing || !searchRef.value || isMobile.value) return
+  if ((event.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable],[role="textbox"]') ||
+      document.querySelector('[aria-modal="true"],dialog[open]')) return
+  event.preventDefault()
+  searchRef.value.focus()
+}
+
+function keepFocusInside(event: KeyboardEvent) {
+  if (!mobileOpen.value || !isMobile.value) return
+  const controls = Array.from(panelRef.value?.querySelectorAll<HTMLElement>(
+    'button:not([disabled]), a[href], input:not([disabled]), [tabindex="0"]'
+  ) ?? []).filter(el => el.getClientRects().length && !el.closest('[inert]'))
+  if (!controls.length) return
+  const first = controls[0]
+  const last = controls[controls.length - 1]
+  if (event.shiftKey && event.target === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && event.target === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+watch(query, () => {
+  if (sidebarNavRef.value) sidebarNavRef.value.scrollTop = 0
+})
+
+watch(mobileOpen, async open => {
+  if (!isMobile.value) return
+  await nextTick()
+  if (open) panelRef.value?.querySelector<HTMLElement>('.close-drawer')?.focus()
+  else document.getElementById('sidebar-trigger')?.focus({ preventScroll: true })
+})
+
 function toggleSidebar() {
+  search.value = ''
   appStore.toggleSidebar()
 }
 
-function toggleTheme() {
-  isDark.value = !isDark.value
-  document.documentElement.classList.toggle('dark', isDark.value)
-  localStorage.setItem('theme', isDark.value ? 'dark' : 'light')
-}
 
 function closeMobile() {
   appStore.setMobileOpen(false)
 }
 
 function handleMenuItemClick(itemPath: string) {
+  search.value = ''
   if (mobileOpen.value) {
     setTimeout(() => {
       appStore.setMobileOpen(false)
@@ -976,13 +1120,17 @@ function toggleGroup(item: NavItem) {
 
 /**
  * Click handler for collapsible parent items.
- * - When sidebar is collapsed: do nothing (children are not visible).
+ * - When collapsed: expand the rail and reveal the requested group.
  * - When `expandOnly` is true: only toggle expand state.
  * - Otherwise (default, e.g. /admin/orders): navigate to the parent path
  *   (router-link semantics) and ensure the group is expanded.
  */
 function handleGroupClick(item: NavItem) {
-  if (sidebarCollapsed.value) return
+  if (sidebarCollapsed.value) {
+    appStore.toggleSidebar()
+    expandedGroups.value.add(item.path)
+    return
+  }
   if (item.expandOnly) {
     toggleGroup(item)
     return
@@ -994,16 +1142,6 @@ function handleGroupClick(item: NavItem) {
   if (!expandedGroups.value.has(item.path)) {
     expandedGroups.value.add(item.path)
   }
-}
-
-// Initialize theme
-const savedTheme = localStorage.getItem('theme')
-if (
-  savedTheme === 'dark' ||
-  (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)
-) {
-  isDark.value = true
-  document.documentElement.classList.add('dark')
 }
 
 // Fetch admin settings (for feature-gated nav items like Ops).
@@ -1018,6 +1156,8 @@ watch(
 )
 
 const syncMobileNavLock = () => {
+  isMobile.value = window.innerWidth < 1024
+  if (!isMobile.value && mobileOpen.value) closeMobile()
   document.body.classList.toggle('mobile-nav-open', mobileOpen.value && window.innerWidth < 1024)
 }
 
@@ -1026,6 +1166,7 @@ watch(mobileOpen, syncMobileNavLock, { immediate: true })
 onMounted(() => {
   void refreshBatchImageAccess()
   window.addEventListener('resize', syncMobileNavLock)
+  document.addEventListener('keydown', focusSearch)
   if (isAdmin.value) {
     adminSettingsStore.fetch()
   }
@@ -1041,6 +1182,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', syncMobileNavLock)
+  document.removeEventListener('keydown', focusSearch)
   document.body.classList.remove('mobile-nav-open')
   if (sidebarNavRef.value) {
     appStore.sidebarScrollTop = sidebarNavRef.value.scrollTop
@@ -1218,5 +1360,87 @@ onBeforeUnmount(() => {
 }
 .app-sidebar-redesign .sidebar-link-active .sidebar-link__icon {
   color: #ff8156;
+}
+
+.sidebar.app-sidebar-redesign {
+  background: #161617;
+  --nav-ink: #c7c7c9;
+  --nav-line: #303032;
+}
+.app-sidebar-redesign .sidebar-header {
+  flex: none;
+  padding-inline: 1.25rem;
+  gap: .7rem;
+}
+.app-sidebar-redesign .sidebar-header-collapsed { justify-content: center; gap: 0; padding: 0; }
+.sidebar-logo { flex-basis: 1.9rem; min-width: 1.9rem; height: 1.9rem; border-radius: 0; }
+.app-sidebar-redesign .sidebar-brand-title { font-size: 1.36rem; line-height: 1.22; letter-spacing: -.045em; }
+.nav-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: .58rem;
+  height: 2.4rem;
+  margin: 1rem 1rem .25rem;
+  padding-inline: .7rem;
+  border: 1px solid #38383b;
+  border-radius: .6rem;
+  background: #202022;
+  color: #aaaab0;
+  cursor: text;
+}
+.nav-search:focus-within { border-color: #ff835d; box-shadow: 0 0 0 3px #ff501f22; }
+.nav-search input {
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  font-size: .82rem;
+  color: #fff;
+  color-scheme: dark;
+  outline: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+}
+.nav-search input::placeholder { color: #aaaab0; }
+.nav-search kbd {
+  font: 12px/18px ui-monospace, monospace;
+  padding-inline: .35rem;
+  border: 1px solid #48484b;
+  border-radius: 4px;
+}
+.nav-search svg { flex: none; }
+.app-sidebar-redesign .sidebar-nav { padding: .8rem .8rem .5rem; overscroll-behavior: contain; }
+.app-sidebar-redesign .sidebar-link {
+  position: relative;
+  gap: .55rem;
+  padding-inline: .6rem;
+  font-size: .86rem;
+  transition: color .15s, background-color .15s;
+}
+.app-sidebar-redesign .sidebar-link-collapsed { justify-content: center; gap: 0; padding-inline: 0; }
+.app-sidebar-redesign .sidebar-link.sidebar-link-active {
+  background: #303032;
+  box-shadow: inset 0 0 0 1px #ffffff0b;
+}
+.app-sidebar-redesign .sidebar-link-active::before {
+  content: '';
+  position: absolute;
+  inset: 28% auto 28% 0;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--ui-signal);
+}
+.app-sidebar-redesign .sidebar-link-active .sidebar-link__icon { color: #ff7547; }
+.app-sidebar-redesign .sidebar-section-title { margin-bottom: .5rem; color: #a4a4aa; }
+.nav-footer { padding: .5rem .8rem max(.6rem, env(safe-area-inset-bottom)); }
+.nav-footer .sidebar-link { margin: 0; }
+.close-drawer { display: grid; width: 2.5rem; height: 2.5rem; place-items: center; border-radius: .5rem; color: #ccc; }
+.app-sidebar-redesign :is(a,button):focus-visible { outline: 2px solid #ff9269; outline-offset: 1px; }
+@media (max-width: 1023px) {
+  .sidebar.app-sidebar-redesign { width: min(20rem, 88vw); }
+  .nav-search { height: 2.75rem; }
+  .nav-search input { font-size: 1rem; }
+  .app-sidebar-redesign .sidebar-link { min-height: 2.8rem; }
 }
 </style>

@@ -143,7 +143,7 @@ function selectCategory(value: string, options: { scroll?: boolean } = {}) {
   }
   if (options.scroll) {
     void nextTick(() => {
-      document.getElementById('plans')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      document.getElementById('plans')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' })
     })
   }
 }
@@ -154,7 +154,7 @@ function goToCategory(value: string) {
     selectCategory(value, { scroll: true })
     return
   }
-  document.getElementById('plans')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  document.getElementById('plans')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' })
 }
 
 /** 从地址栏 hash（#cat-xxx）恢复上次浏览的分类。 */
@@ -249,7 +249,13 @@ onMounted(async () => {
     loading.value = false
   }
   // 分类导航：优先恢复地址栏 hash（#cat-xxx），否则选中第一个有商品的分类
-  if (!restoreCategoryFromHash()) syncActiveCategory()
+  if (restoreCategoryFromHash()) {
+    await nextTick()
+    const tab = document.getElementById(`category-tab-${activeCategory.value}`)
+    tab?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+  } else {
+    syncActiveCategory()
+  }
   // 推广奖励只在登录后展示
   if (isLoggedIn.value) {
     try {
@@ -300,6 +306,25 @@ function handlePaymentSuccess() {
 
 /** 移动端导航抽屉 */
 const navOpen = ref(false)
+const navToggle = ref<HTMLButtonElement | null>(null)
+function dismissMenu() {
+  if (!navOpen.value) return
+  navOpen.value = false
+  navToggle.value?.focus()
+}
+function navigateCategory(event: KeyboardEvent, index: number) {
+  const groups = visibleCategoryGroups.value
+  if (!groups.length) return
+  let next = index
+  if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = groups.length - 1
+  else if (event.key === 'ArrowRight') next = (index + 1) % groups.length
+  else if (event.key === 'ArrowLeft') next = (index + groups.length - 1) % groups.length
+  else return
+  event.preventDefault()
+  selectCategory(groups[next].value)
+  document.getElementById(`category-tab-${groups[next].value}`)?.focus()
+}
 
 /**
  * 移动端套餐折叠：单列铺开 6 个套餐要滑 4 屏，先只给 3 个。
@@ -322,7 +347,7 @@ function colCount(total: number) {
 <template>
   <div class="sales-home">
     <!-- 导航 -->
-    <header class="sh-nav">
+    <header class="sh-nav" @keydown.esc="dismissMenu">
       <div class="sh-nav__in">
         <a class="sh-brand" href="/">
           <img src="/logo.svg" width="36" height="36" alt="" />
@@ -340,21 +365,23 @@ function colCount(total: number) {
           <button
             class="sh-nav__menu"
             type="button"
-            aria-label="展开菜单"
+            ref="navToggle"
+            :aria-label="navOpen ? '收起菜单' : '展开菜单'"
+            aria-controls="storefront-menu"
             :aria-expanded="navOpen"
             @click="navOpen = !navOpen"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
           </button>
           <RouterLink class="sh-nav__support" to="/order">查订单</RouterLink>
-          <RouterLink class="sh-nav__login" :to="isLoggedIn ? '/dashboard' : '/login'">{{ isLoggedIn ? '控制台' : '登录' }}</RouterLink>
+          <RouterLink v-if="!isLoggedIn" class="sh-nav__login" to="/login">登录</RouterLink>
           <RouterLink class="sh-btn sh-btn--primary sh-btn--sm" :to="isLoggedIn ? '/dashboard' : { path: '/login', query: { redirect: '/dashboard' } }">
             进入控制台
             <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg>
           </RouterLink>
         </div>
       </div>
-      <nav v-if="navOpen" class="sh-nav__drawer">
+      <nav v-if="navOpen" id="storefront-menu" class="sh-nav__drawer" aria-label="移动导航">
         <a href="#api" @click="navOpen = false">API 接入</a>
         <a href="#quickstart" @click="navOpen = false">快速上手</a>
         <a href="#clients" @click="navOpen = false">客户端</a>
@@ -375,7 +402,7 @@ function colCount(total: number) {
             <span class="sh-section-tag">3API SHOP</span>
             <h2 id="shop-bridge-title" class="sh-h2">会员充值与成品号</h2>
             <p>
-              需要 ChatGPT / Claude 会员权益或成品号，而不是 API 调用？下方商城与 API 服务独立计费、独立交付，按需选择即可。
+              选购 ChatGPT 或 Claude 会员服务。商城套餐与 API 用量分开计费、独立交付。
             </p>
           </div>
           <a class="sh-btn sh-btn--primary" href="#plans">
@@ -421,8 +448,11 @@ function colCount(total: number) {
           <template v-else-if="visibleCategoryGroups.length">
             <div class="sh-tabs" role="tablist" aria-label="商品分类">
               <button
-                v-for="group in visibleCategoryGroups"
+                v-for="(group, index) in visibleCategoryGroups"
+                :id="`category-tab-${group.value}`"
                 :key="group.value"
+                :tabindex="group.value === activeCategory ? 0 : -1"
+                @keydown="navigateCategory($event, index)"
                 type="button"
                 role="tab"
                 class="sh-tab"
@@ -448,6 +478,7 @@ function colCount(total: number) {
               :key="group.value"
               class="sh-group"
               role="tabpanel"
+              :aria-labelledby="`category-tab-${group.value}`"
             >
               <div
                 class="sh-grid"

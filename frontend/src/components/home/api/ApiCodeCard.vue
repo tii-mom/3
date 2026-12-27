@@ -75,7 +75,7 @@ function onTabKeydown(event: KeyboardEvent) {
 <template>
   <div class="api-code-card" role="region" aria-label="3API API 调用示例">
     <div class="api-code-card__top">
-      <span class="api-code-card__brand"><span class="api-code-card__mark">3A</span>3API API</span>
+      <span class="api-code-card__brand"><img src="/logo.svg" alt="" width="21" height="21" />3API</span>
       <span class="api-code-card__status"><i aria-hidden="true" /> 兼容 OpenAI / Claude</span>
     </div>
 

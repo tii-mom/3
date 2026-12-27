@@ -25,6 +25,14 @@ import '@/styles/api-motion.css'
 const appStore = useAppStore()
 const auth = useAuthStore()
 const navOpen = ref(false)
+const endpointQuery = ref('')
+const filteredEndpoints = computed(() => {
+  const terms = endpointQuery.value.trim().toLowerCase().split(/\s+/)
+  return API_ENDPOINTS.filter(({ method, path, title, description }) => {
+    const text = [method, path, title, description].join(' ').toLowerCase()
+    return terms.every((term) => text.includes(term))
+  })
+})
 const tocItems = [
   { id: 'quickstart', label: '快速开始' },
   { id: 'auth', label: '认证与 Base URL' },
@@ -75,7 +83,7 @@ const relatedLinks = [
 <template>
   <div class="docs-page">
     <ApiScrollProgress />
-    <header class="docs-header">
+    <header class="docs-header" @keydown.esc="navOpen = false">
       <div class="docs-header__in">
         <RouterLink to="/" class="docs-brand" aria-label="3API 首页">
           <img src="/logo.svg" width="31" height="31" alt="" />
@@ -236,20 +244,36 @@ const relatedLinks = [
             <p class="docs-kicker">ENDPOINTS</p>
             <h2>API 端点</h2>
             <p class="docs-lead">以下是项目网关支持的核心兼容端点。具体模型、协议与功能是否对当前分组开放，以控制台和实际响应为准。</p>
-            <div class="docs-table-wrap">
-              <table class="docs-table">
+            <div class="docs-search">
+              <label>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7" /><path d="M16 16l5 5"/></svg>
+                <input v-model="endpointQuery" type="search" placeholder="搜索路径、方法或用途" autocomplete="off" aria-label="搜索 API 端点" />
+              </label>
+              <span role="status">{{ filteredEndpoints.length }} / {{ API_ENDPOINTS.length }} 个端点</span>
+            </div>
+            <div v-if="filteredEndpoints.length" class="docs-table-wrap">
+              <table class="docs-table" aria-label="可用 API 端点说明">
                 <thead>
                   <tr><th scope="col">方法</th><th scope="col">路径</th><th scope="col">用途</th><th scope="col">说明</th></tr>
                 </thead>
                 <tbody>
-                  <tr v-for="endpoint in API_ENDPOINTS" :key="endpoint.path">
+                  <tr v-for="endpoint in filteredEndpoints" :key="endpoint.path">
                     <td><span class="docs-method" :class="{ 'docs-method--get': endpoint.method === 'GET' }">{{ endpoint.method }}</span></td>
-                    <td><code class="docs-path">{{ endpoint.path }}</code></td>
+                    <td>
+                      <div class="docs-path-row">
+                        <code class="docs-path">{{ endpoint.path }}</code>
+                        <ApiCopyButton :text="apiOrigin + endpoint.path" :label="`复制 ${endpoint.title} 完整地址`" hide-label />
+                      </div>
+                    </td>
                     <td>{{ endpoint.title }}</td>
                     <td>{{ endpoint.description }}</td>
                   </tr>
                 </tbody>
               </table>
+            </div>
+            <div v-else class="docs-no-results">
+              <span>没有匹配的端点</span>
+              <button type="button" @click="endpointQuery = ''">显示全部</button>
             </div>
             <p class="docs-note">路径中的 <code>/v1</code> 是必填前缀。示例：<code>{{ apiV1 }}/chat/completions</code>。</p>
           </section>

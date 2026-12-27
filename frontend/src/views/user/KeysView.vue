@@ -370,7 +370,7 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center gap-1">
+            <div class="flex flex-wrap items-center gap-1 [&>button]:shrink-0 [&>button]:whitespace-nowrap">
               <!-- Use Key Button -->
               <button
                 @click="openUseKeyModal(row)"

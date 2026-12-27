@@ -239,6 +239,18 @@ async function mountSubscriptionConfirm(options: Parameters<typeof checkoutInfoW
 }
 
 describe('PaymentView subscription confirmation amounts', () => {
+  it('shows the same half-cent rounding on the CNY confirmation and submit button', async () => {
+    const wrapper = await mountSubscriptionConfirm({
+      checkout: { subscription_usd_to_cny_rate: 7.1 },
+      method: { currency: 'CNY' },
+      plan: { price: 10.25 },
+    })
+    const total = formatPaymentAmount(72.78, 'CNY')
+    expect(wrapper.text()).toContain(total)
+    expect(wrapper.text()).not.toContain(formatPaymentAmount(72.77, 'CNY'))
+    expect(wrapper.findAll('button').some(button => button.text().includes(total))).toBe(true)
+  })
+
   it('shows converted CNY pay amount using the subscription rate, not the balance multiplier', async () => {
     const wrapper = await mountSubscriptionConfirm({
       checkout: {

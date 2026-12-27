@@ -108,6 +108,7 @@ watch(() => route.params.slug, load)
 
     <main>
       <section class="hero">
+        <img class="catalog-stack" src="/membership.webp" alt="" decoding="async" />
         <p class="eyebrow">{{ isProductRoute ? '商品详情' : '在售商品' }}</p>
         <h1 v-if="!isProductRoute">{{ categoryLabel }}</h1>
         <template v-else-if="current">
@@ -120,10 +121,12 @@ watch(() => route.params.slug, load)
             </s>
           </p>
         </template>
+        <h1 v-else-if="loading" aria-live="polite">正在加载商品…</h1>
+        <h1 v-else-if="loadFailed">暂时无法获取商品信息</h1>
         <h1 v-else>商品不存在或已下架</h1>
 
         <div class="actions">
-          <router-link to="/#plans" class="primary">前往下单</router-link>
+          <router-link :to="scoped.length ? `/#cat-${categorySlug}` : '/#plans'" class="primary">查看可选套餐</router-link>
           <router-link v-if="isProductRoute" :to="`/c/${categorySlug}`" class="secondary">
             查看{{ categoryLabel }}全部商品
           </router-link>
@@ -131,7 +134,7 @@ watch(() => route.params.slug, load)
         </div>
       </section>
 
-      <section class="listing" :aria-label="isProductRoute ? '同类商品' : '商品列表'">
+      <section v-if="!current || listedProducts.length > 0 || loadFailed" class="listing" :aria-label="isProductRoute ? '同类商品' : '商品列表'">
         <h2 v-if="loading">加载中…</h2>
         <p v-else-if="loadFailed" class="empty">
           商品列表暂时无法加载。你可以稍后重试，或<router-link to="/chatgpt-recharge">查看代充说明</router-link>。
@@ -143,7 +146,9 @@ watch(() => route.params.slug, load)
               <strong>{{ product.name }}</strong>
               <span class="desc">{{ product.description || product.spec_label || '查看详情' }}</span>
             </router-link>
-            <span class="amount">{{ priceOf(product) }}</span>
+            <span class="amount">{{ priceOf(product) }}
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 10h14M11 4l6 6-6 6"/></svg>
+            </span>
           </li>
         </ul>
       </section>
@@ -225,5 +230,33 @@ watch(() => route.params.slug, load)
   .login { margin-left: auto; }
   .related-grid { grid-template-columns: 1fr; }
   .listing li { flex-direction: column; align-items: flex-start; gap: 10px; }
+}
+.brand { font-size: 26px; letter-spacing: -.05em; gap: 6px; }
+.hero { position: relative; isolation: isolate; overflow-wrap: anywhere; }
+.hero h1 { letter-spacing: -.035em; line-height: 1.2; text-wrap: balance; }
+.catalog-stack { display: none; }
+@media (min-width: 900px) {
+  .hero { min-height: 340px; padding-right: min(38vw,440px); padding-top: 76px; }
+  .catalog-stack { display: block; position: absolute; width: 36%; top: 50%; transform: translateY(-50%); max-height: 100%; object-fit: contain; right: 0; pointer-events: none; }
+  .hero::before { content: ""; position: absolute; z-index: -1; inset: 0 0 0 56%; background: radial-gradient(circle, var(--ui-line) .9px, transparent 1px) center / 16px 16px; mask-image: radial-gradient(ellipse, black 45%,transparent 77%); }
+}
+.listing li { position: relative; overflow-wrap: anywhere; transition: background-color .18s; }
+.listing li a::before { content: ""; position: absolute; inset: 0; }
+.listing li:is(:hover,:focus-within) { background: var(--ui-brand-soft); }
+.listing li:is(:hover,:focus-within) .amount { color: var(--ui-link); }
+.listing .amount { display: inline-flex; align-items: center; gap: 16px; font-variant-numeric: tabular-nums; }
+.listing .amount svg { color: var(--ui-link); }
+.notes ul { padding: 0; list-style: none; }
+.notes li { display: flex; gap: 14px; }
+.notes li::before { content: ""; width: 8px; height: 8px; background: var(--ui-signal); margin-top: .55em; flex: none; transform: skew(-22deg); }
+@media (max-width: 700px) {
+  .catalog-header { padding: 14px 18px; gap: 14px; }
+  .catalog-header nav { flex-wrap: nowrap; overflow-x: auto; }
+  .catalog-header nav a { white-space: nowrap; padding-block: 7px; }
+  .hero { padding: 32px 18px; }
+  .summary { font-size: 15px; }
+  .actions { margin-top: 22px; }
+  .listing { padding-inline: 18px; }
+  .listing li { padding: 18px; }
 }
 </style>

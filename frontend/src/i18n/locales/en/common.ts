@@ -1,5 +1,12 @@
 export default {
   common: {
+    orderNotice: 'Avoid paying again while your order is being confirmed.',
+    subscriptionHint: 'Subscribe to view your limits, renewal dates and usage here.',
+    missingCopy: 'Check the address or return to the homepage.',
+    missingBack: 'Go back',
+    missingHome: 'Back to home',
+    missingHelp: 'Need help?',
+    missingFAQ: 'Read the FAQ',
     loading: 'Loading...',
     submitting: 'Submitting...',
     justNow: 'just now',
@@ -284,6 +291,8 @@ export default {
 
   // Auth
   auth: {
+    gatewayTitle: 'One gateway, many models',
+    gatewayCopy: 'Manage keys, usage and billing from testing to launch.',
     welcomeBack: 'Welcome Back',
     signInToAccount: 'Sign in to your account to continue',
     signIn: 'Sign In',

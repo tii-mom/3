@@ -70,17 +70,17 @@ const finalHref = computed(() => (isConsumer.value ? primaryHref.value : '/regis
         </div>
         <div class="seo-console" :aria-label="isConsumer ? '3API 会员交付方式' : '3API API 路由示意'">
           <template v-if="isConsumer">
-            <div class="seo-console-head"><span>3API MEMBERSHIP</span><strong>AVAILABLE</strong></div>
+            <div class="seo-console-head"><img src="/logo.svg" width="20" height="20" alt="" /><span>3API MEMBERSHIP</span><strong>交付方式</strong></div>
             <div class="seo-console-row"><span>代充值</span><code>1-3 分钟</code></div>
             <div class="seo-console-row"><span>成品号</span><code>独享交付</code></div>
             <div class="seo-console-row"><span>租号</span><code>按租期</code></div>
-            <div class="seo-console-foot"><span>支付</span><strong>支付宝</strong></div>
+            <div class="seo-console-foot"><span>支付方式</span><strong>以结算页为准</strong></div>
           </template>
           <template v-else>
-            <div class="seo-console-head"><span>3API ROUTING</span><strong>AVAILABLE</strong></div>
-            <div class="seo-console-row"><span>OpenAI</span><code>ready</code></div>
-            <div class="seo-console-row"><span>Claude</span><code>ready</code></div>
-            <div class="seo-console-row"><span>Gemini</span><code>ready</code></div>
+            <div class="seo-console-head"><img src="/logo.svg" width="20" height="20" alt="" /><span>3API ROUTING</span><strong>接入示意</strong></div>
+            <div class="seo-console-row"><span>OpenAI</span><code>按分组开放</code></div>
+            <div class="seo-console-row"><span>Claude</span><code>按分组开放</code></div>
+            <div class="seo-console-row"><span>Gemini</span><code>按分组开放</code></div>
             <div class="seo-console-foot"><span>计量</span><strong>Token 明细</strong></div>
           </template>
         </div>
@@ -220,5 +220,33 @@ const finalHref = computed(() => (isConsumer.value ? primaryHref.value : '/regis
   .seo-footer { flex-wrap: wrap; }
   .seo-footer a { width: 100%; margin-left: 0; }
   .seo-footer a:first-of-type { margin-left: 0; }
+}
+.seo-brand { font-size: 26px; letter-spacing: -.05em; gap: 6px; }
+.seo-page { overflow-wrap: anywhere; }
+.seo-hero h1 { font-size: clamp(36px, 4.8vw, 62px); letter-spacing: -.04em; line-height: 1.2; text-wrap: balance; }
+.seo-summary { font-size: 16px; margin-top: 22px; }
+.seo-console { position: relative; isolation: isolate; box-shadow: 0 6px 0 -1px #ff501f, 0 13px 0 -2px #282825, 0 33px 36px -22px #17171961; }
+.seo-console-head { gap: 8px; align-items: center; }
+.seo-console-head strong { color: #eeeae6; margin-left: auto; }
+.seo-highlights article { counter-increment: point; }
+.seo-highlights { counter-reset: point; }
+.seo-highlights article::before { content: counter(point,decimal-leading-zero); display: block; color: var(--ui-link); font: 600 12px/1.5 ui-monospace,monospace; margin-bottom: 18px; }
+.seo-content .seo-eyebrow { color: #ff8c66; }
+.seo-faq details[open] summary { color: var(--ui-link); }
+.seo-faq p { margin-top: 14px; }
+@media (max-width: 820px) {
+  .seo-header { gap: 14px; }
+  .seo-nav { flex-wrap: nowrap; overflow-x: auto; }
+  .seo-nav a { white-space: nowrap; padding-block: 7px; }
+  .seo-hero { padding: 32px 18px 52px; gap: 26px; grid-template-columns: minmax(0, 1fr); }
+  .seo-hero h1 { font-size: clamp(29px, 8.2vw, 42px); }
+  .seo-actions { margin-top: 22px; }
+  .seo-primary, .seo-secondary { font-size: 14px; padding-inline: 14px; }
+  .seo-highlights { padding: 0 18px 42px; }
+  .seo-content, .seo-faq { padding: 44px 18px; }
+  .seo-content-heading h2, .seo-faq h2, .seo-related h2, .seo-final h2 { font-size: 28px; line-height: 1.3; }
+  .seo-section { gap: 10px; }
+  .seo-footer, .seo-related { gap: 12px; }
+  .seo-faq p { padding-right: 0; }
 }
 </style>

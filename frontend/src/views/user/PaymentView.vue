@@ -1,82 +1,17 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
-      <section
-        v-if="paymentPhase === 'select'"
-        class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-900"
-      >
-        <div class="grid gap-0 xl:grid-cols-[1.25fr_0.75fr]">
-          <div class="p-6 sm:p-8">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="rounded-full bg-primary-500/10 px-3 py-1 text-xs font-medium text-primary-700 dark:bg-primary-500/15 dark:text-primary-300">
-                3API 充值 / 订阅
-              </span>
-              <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 dark:bg-dark-800 dark:text-dark-300">
-                {{ activeTab === 'subscription' ? '正在选择订阅套餐' : '正在为账户充值' }}
-              </span>
-            </div>
-
-            <div class="mt-4 flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <h1 class="text-2xl font-semibold tracking-tight text-gray-950 dark:text-white sm:text-3xl">
-                  充值和订阅，一页完成
-                </h1>
-                <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-dark-400">
-                  选择充值或订阅套餐，确认支付后系统会自动生成订单；订阅成功后可在“我的订阅”查看额度和到期时间。
-                </p>
-              </div>
-              <button
-                type="button"
-                class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 active:translate-y-px dark:border-dark-700 dark:bg-dark-800 dark:text-dark-200 dark:hover:border-dark-600 dark:hover:bg-dark-700"
-                @click="router.push('/subscriptions')"
-              >
-                查看我的订阅
-              </button>
-            </div>
-
-            <div class="mt-6 grid gap-3 sm:grid-cols-3">
-              <div class="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-dark-700 dark:bg-dark-800/60">
-                <p class="text-xs font-medium text-slate-500 dark:text-dark-400">当前余额</p>
-                <p class="mt-2 text-2xl font-semibold text-gray-950 dark:text-white">
-                  ${{ user?.balance?.toFixed(2) || '0.00' }}
-                </p>
-                <p class="mt-1 text-xs text-slate-500 dark:text-dark-400">可用于余额扣费</p>
-              </div>
-              <div class="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-dark-700 dark:bg-dark-800/60">
-                <p class="text-xs font-medium text-slate-500 dark:text-dark-400">可售套餐</p>
-                <p class="mt-2 text-2xl font-semibold text-gray-950 dark:text-white">
-                  {{ loading ? '...' : checkout.plans.length }}
-                </p>
-                <p class="mt-1 text-xs text-slate-500 dark:text-dark-400">后台上架后自动显示</p>
-              </div>
-              <div class="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-dark-700 dark:bg-dark-800/60">
-                <p class="text-xs font-medium text-slate-500 dark:text-dark-400">支付方式</p>
-                <p class="mt-2 text-2xl font-semibold text-gray-950 dark:text-white">
-                  {{ loading ? '...' : enabledMethods.length }}
-                </p>
-                <p class="mt-1 text-xs text-slate-500 dark:text-dark-400">选择可用方式付款</p>
-              </div>
-            </div>
-          </div>
-
-          <aside class="border-t border-slate-200 bg-slate-50/80 p-6 dark:border-dark-700 dark:bg-dark-800/60 xl:border-l xl:border-t-0">
-            <div class="flex h-full flex-col justify-between gap-5">
-              <div>
-                <p class="text-sm font-medium text-slate-500 dark:text-dark-400">操作提醒</p>
-                <h2 class="mt-2 text-xl font-semibold text-gray-950 dark:text-white">
-                  支付成功后自动生效
-                </h2>
-                <p class="mt-3 text-sm leading-6 text-slate-500 dark:text-dark-400">
-                  充值到账看余额，订阅开通看额度。无需填写复杂参数，也不需要手动绑定套餐。
-                </p>
-              </div>
-              <div class="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600 dark:border-dark-700 dark:bg-dark-900 dark:text-dark-300">
-                如果付款后页面还在确认中，请先等待自动刷新；不要重复创建同一笔订单。
-              </div>
-            </div>
-          </aside>
+    <div class="purchase-layout mx-auto max-w-4xl space-y-4">
+      <section v-if="paymentPhase === 'select'" class="account-band">
+        <div class="account-detail">
+          <p>{{ t('payment.currentBalance') }}</p>
+          <strong>{{ typeof user?.balance === 'number' ? '$' + user.balance.toFixed(2) : '—' }}</strong>
+          <span v-if="user?.username">{{ user.username }}</span>
         </div>
+        <button type="button" @click="router.push('/subscriptions')">
+          {{ t('nav.mySubscriptions') }} <span aria-hidden="true">↗</span>
+        </button>
       </section>
+      <p v-if="paymentPhase === 'select'" class="order-notice">{{ t('common.orderNotice') }}</p>
 
       <div v-if="loading" class="flex items-center justify-center py-20">
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
@@ -85,7 +20,7 @@
         <!-- Tab Switcher (hide during payment and subscription confirm) -->
         <div v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="flex space-x-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800">
           <button v-for="tab in tabs" :key="tab.key"
-            class="flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-all"
+            :aria-pressed="activeTab === tab.key" class="min-h-11 flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors"
             :class="activeTab === tab.key ? 'bg-white text-gray-900 shadow dark:bg-dark-700 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'"
             @click="activeTab = tab.key">{{ tab.label }}</button>
         </div>
@@ -108,12 +43,6 @@
         <template v-else>
           <!-- Top-up Tab -->
           <template v-if="activeTab === 'recharge'">
-            <!-- Recharge Account Card -->
-            <div class="card p-5">
-              <p class="text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.rechargeAccount') }}</p>
-              <p class="mt-1 text-base font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</p>
-              <p class="mt-0.5 text-sm font-medium text-green-600 dark:text-green-400 font-mono">{{ t('payment.currentBalance') }}: {{ user?.balance?.toFixed(2) || '0.00' }}</p>
-            </div>
             <div v-if="enabledMethods.length === 0" class="card py-16 text-center">
               <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
             </div>
@@ -121,6 +50,7 @@
             <div class="card p-6">
               <AmountInput
                 v-model="amount"
+                :currency="isA9Selected ? DEFAULT_PAYMENT_CURRENCY : selectedCurrency"
                 :amounts="[10, 20, 50, 100, 200, 500, 1000, 2000, 5000]"
                 :min="globalMinAmount"
                 :max="globalMaxAmount"
@@ -139,7 +69,7 @@
                 <div>
                   <p class="text-sm font-semibold text-gray-900 dark:text-white">A9 代币（TON）支付</p>
                   <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
-                    需先登录本账号并绑定 TON 钱包；A9 数量按人民币应付额与后台 A9 定价换算，链上确认后自动入账，不收取法币通道费。
+                    输入人民币金额，使用绑定的钱包支付对应数量的 A9。到账后增加美元账户余额。请同时核对钱包显示的网络费。
                   </p>
                 </div>
                 <span class="rounded-full bg-orange-50 px-2.5 py-1 text-[11px] font-medium text-orange-700 dark:bg-orange-500/10 dark:text-orange-300">仅登录账号可用</span>
@@ -168,7 +98,7 @@
                   <span class="font-medium text-gray-700 dark:text-gray-300">{{ t('payment.actualPay') }}</span>
                   <span class="text-lg font-bold text-primary-600 dark:text-primary-400 font-mono">{{ formatSelectedPaymentAmount(totalAmount) }}</span>
                 </div>
-                <div v-if="balanceRechargeMultiplier !== 1" class="flex justify-between" :class="{ 'border-t border-gray-200 pt-2 dark:border-dark-600': feeRate <= 0 }">
+                <div v-if="isA9Selected || balanceRechargeMultiplier !== 1" class="flex justify-between" :class="{ 'border-t border-gray-200 pt-2 dark:border-dark-600': feeRate <= 0 }">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.creditedBalance') }}</span>
                   <span class="text-gray-900 dark:text-white font-mono">${{ creditedAmount.toFixed(2) }}</span>
                 </div>
@@ -254,7 +184,7 @@
                   <div>
                     <p class="text-sm font-semibold text-gray-900 dark:text-white">A9 代币（TON）支付</p>
                     <p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
-                      需先登录本账号并绑定 TON 钱包；订阅按套餐人民币价折算 A9，链上确认后自动开通，不收取法币通道费。
+                      使用绑定的钱包支付套餐对应的 A9 数量，链上确认到账后开通。请同时核对钱包显示的网络费。
                     </p>
                   </div>
                   <span class="rounded-full bg-orange-50 px-2.5 py-1 text-[11px] font-medium text-orange-700 dark:bg-orange-500/10 dark:text-orange-300">仅登录账号可用</span>
@@ -423,7 +353,7 @@ import { capturePaymentSession } from '@/api/authSession'
 import A9PaymentDialog from '@/components/shop/A9PaymentDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useA9WalletAuth } from '@/composables/useA9WalletAuth'
-import { DEFAULT_PAYMENT_CURRENCY, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
+import { DEFAULT_PAYMENT_CURRENCY, formatPaymentAmount, normalizePaymentCurrency, previewConvertedAmount } from '@/components/payment/currency'
 import type { PaymentMethodOption } from '@/components/payment/PaymentMethodSelector.vue'
 import { buildPaymentErrorToastMessage, describePaymentScenarioError } from './paymentUx'
 import { hasWechatResumeQuery, parseWechatResumeRoute, stripWechatResumeQuery } from './paymentWechatResume'
@@ -667,7 +597,7 @@ const subscriptionUsdToCnyRate = computed(() => {
   const rate = checkout.value.subscription_usd_to_cny_rate
   return Number.isFinite(rate) && rate > 0 ? rate : 0
 })
-const creditedAmount = computed(() => Math.round((validAmount.value * balanceRechargeMultiplier.value) * 100) / 100)
+const creditedAmount = computed(() => previewConvertedAmount(validAmount.value, balanceRechargeMultiplier.value))
 
 // Adaptive grid: center single card, 2-col for 2 plans, 3-col for 3+
 const planGridClass = computed(() => {
@@ -750,7 +680,7 @@ function ceilPaymentAmount(value: number, currency: string): number {
 function subscriptionPaymentAmountForCurrency(value: number, currency: string): number {
   const rate = subscriptionUsdToCnyRate.value
   if (rate <= 0 || currency !== DEFAULT_PAYMENT_CURRENCY) return roundPaymentAmount(value, currency)
-  return roundPaymentAmount(value * rate, currency)
+  return previewConvertedAmount(value, rate)
 }
 
 function formatSelectedPaymentAmount(value: number): string {
@@ -1413,3 +1343,23 @@ onMounted(async () => {
   subscriptionStore.fetchActiveSubscriptions().catch(() => {})
 })
 </script>
+
+<style scoped>
+.account-band { display:flex; align-items:center; gap:1rem; justify-content:space-between; flex-wrap:wrap; padding:clamp(18px,3vw,28px); color:#fff; border-radius:16px; background:radial-gradient(ellipse at 87% 170%,#633321,transparent 55%),#1d1d20; }
+.purchase-layout [data-testid="a9-wallet-checkout"] { overflow-wrap:anywhere; }
+.purchase-layout [data-testid="a9-wallet-checkout"] button { white-space:normal; min-height:44px; height:auto; }
+.account-detail { min-width:0; overflow-wrap:anywhere; }
+.account-detail p { color:#cfcfd2; font-size:.8rem; margin-bottom:.25rem; }
+.account-detail strong { font-size:clamp(1.6rem,4vw,2.2rem); letter-spacing:-.035em; line-height:1.25; font-variant-numeric:tabular-nums; }
+.account-detail span { margin-left:.8rem; font-size:.875rem; color:#ddd; }
+.account-band button { padding:10px 14px; border:1px solid #ffffff54; border-radius:10px; font-size:.875rem; }
+.account-band button:hover { background:#ffffff19; }
+.account-band button:focus-visible { outline-color:#ff9158; }
+.account-band button span { color:#ff9269; margin-left:4px; }
+.order-notice { font-size:.8rem; color:var(--ui-muted); display:flex; gap:8px; align-items:center; }
+.order-notice::before { content:""; flex:none; width:6px; height:6px; border-radius:50%; background:var(--ui-signal); }
+@media(max-width:640px){
+  .account-detail span { display:block; margin:4px 0 0; }
+  .purchase-layout > .card { padding:16px; }
+}
+</style>

@@ -1,5 +1,5 @@
 <template>
-  <div v-if="!isDesktopViewport" class="space-y-3">
+  <div v-if="!isDesktopViewport" class="compact-records space-y-3" :aria-busy="loading">
     <template v-if="loading">
       <div v-for="i in 5" :key="i" class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-900">
         <div class="space-y-3">
@@ -70,7 +70,7 @@
           <div
             v-for="column in dataColumns"
             :key="column.key"
-            class="flex items-start justify-between gap-4"
+            class="record-field flex items-start justify-between gap-4"
           >
             <span class="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400">
               {{ column.label }}
@@ -93,6 +93,8 @@
     v-else
     ref="tableWrapperRef"
     class="table-wrapper"
+    :aria-busy="loading"
+    :tabindex="isScrollable ? 0 : undefined"
     :class="{
       'actions-expanded': actionsExpanded,
       'is-scrollable': isScrollable
@@ -128,6 +130,9 @@
               getStickyColumnClass(column, index),
               column.class
             ]"
+            :tabindex="column.sortable ? 0 : undefined"
+            @keydown.enter.self="column.sortable && handleSort(column.key)"
+            @keydown.space.self="column.sortable && sortFromSpace($event, column.key)"
             @click="column.sortable && handleSort(column.key)"
           >
             <div :class="['flex items-center space-x-1', getHeaderContentAlignmentClass(column)]">
@@ -482,6 +487,11 @@ const props = withDefaults(defineProps<Props>(), {
   selectable: false,
   selectedKeys: () => []
 })
+
+function sortFromSpace(event: KeyboardEvent, key: string) {
+  event.preventDefault()
+  handleSort(key)
+}
 
 const sortKey = ref<string>('')
 const sortOrder = ref<'asc' | 'desc'>('asc')

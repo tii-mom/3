@@ -2,7 +2,7 @@
   <AuthLayout>
     <div class="auth-flow space-y-6">
       <!-- Title -->
-      <div class="text-center">
+      <div class="signin-heading">
         <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
           {{ t('auth.welcomeBack') }}
         </h2>
@@ -88,8 +88,8 @@
           <p v-if="errors.password" id="login-password-error" class="mt-1.5 text-xs text-red-600 dark:text-red-400" role="alert">
             {{ errors.password }}
           </p>
-          <div class="mt-1 flex items-center justify-between">
-            <span></span>
+          <div class="password-recovery">
+
             <router-link
               v-if="passwordResetEnabled && !backendModeEnabled"
               to="/forgot-password"
@@ -209,6 +209,9 @@
             @click="handleA9WalletLogin"
           >
             <span v-if="walletLoading" class="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true"></span>
+            <svg v-else aria-hidden="true" class="mr-2 h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+              <path d="M4.3 4.5h15.4c1.2 0 1.8 1.2 1.2 2.2L12 21 3.1 6.7c-.6-1 .1-2.2 1.2-2.2ZM12 5v15"/>
+            </svg>
             {{ walletLoading ? t('auth.a9WalletWaiting') : t('auth.a9WalletLogin') }}
           </button>
           <p class="text-center text-xs text-gray-500 dark:text-dark-400">{{ t('auth.a9WalletNote') }}</p>
@@ -631,6 +634,13 @@ function handle2FACancel(): void {
 </script>
 
 <style scoped>
+.signin-heading h2 { font-size: clamp(1.75rem, 3vw, 2.15rem); letter-spacing: -.04em; line-height: 1.24; color: var(--ui-ink); }
+.signin-heading p, [data-testid="a9-wallet-login-section"] p { color: var(--ui-muted); }
+.password-recovery { display:flex; justify-content:flex-end; }
+.password-recovery a { padding: .48rem 0 .05rem .5rem; color: var(--ui-link); font-size: .825rem; }
+.auth-flow [data-testid="a9-wallet-login-button"] { display:flex; align-items:center; min-height:48px; border-radius:11px; border-color:var(--ui-line); color:var(--ui-ink); background:var(--ui-surface); }
+.auth-flow [data-testid="a9-wallet-login-button"]:hover:not(:disabled) { background:var(--ui-paper); border-color:var(--ui-muted); }
+.auth-flow [data-testid="a9-wallet-login-button"] svg { color:#078bc9; }
 .auth-flow :deep(.input) {
   min-height: 2.875rem;
 }
