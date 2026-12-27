@@ -685,6 +685,61 @@ describe('A9 checkout visibility', () => {
     createOrder.mockReset()
   })
 
+  const sessionToken = (id: number, sid: string, time: number) => {
+    const payload = btoa(JSON.stringify({ user_id: id, sid, iat: time })).replace(/=+$/, '')
+    return `header.${payload}.test`
+  }
+
+  it.each(['checkout', 'wallet'])('retains A9 on a same-session refresh during %s lookup', async phase => {
+    setSessionAccessToken(sessionToken(31, 'first', 1))
+    const refresh = () => setSessionAccessToken(sessionToken(31, 'first', 2), true)
+    getCheckoutInfo.mockImplementation(async () => {
+      if (phase === 'checkout') refresh()
+      return checkoutInfoFixture({ methods: channels, a9: enabled })
+    })
+    const wallet = vi.spyOn(a9API, 'wallet').mockImplementation(async () => {
+      if (phase === 'wallet') refresh()
+      return { data: { bound: true, wallet: { network: 'mainnet', wallet_address: 'same-user' } } } as any
+    })
+    const wrapper = mountCheckout()
+    try {
+      await flushPromises()
+      await wrapper.get('[data-channel=a9]').trigger('click')
+      expect(wrapper.text()).toContain('same-user')
+      expect(getCheckoutInfo).toHaveBeenCalledTimes(1)
+      expect(wallet).toHaveBeenCalledTimes(1)
+      expect(createOrder).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      wallet.mockRestore()
+    }
+  })
+
+  it.each(['other user', 'new session', 'other tab', 'no session ID', 'invalid token'])(
+    'discards the checkout on a refresh with %s', async mode => {
+      setSessionAccessToken(sessionToken(31, 'first', 1))
+      const wallet = vi.spyOn(a9API, 'wallet').mockRejectedValue(new Error('unexpected wallet lookup'))
+      getCheckoutInfo.mockImplementation(async () => {
+        if (mode === 'other tab') localStorage.setItem('a9_session_revision', 'new-login')
+        const id = mode === 'other user' ? 32 : 31
+        const sid = mode === 'no session ID' ? '' : mode === 'new session' ? 'second' : 'first'
+        setSessionAccessToken(mode === 'invalid token' ? 'invalid' : sessionToken(id, sid, 2), true)
+        return checkoutInfoFixture({ methods: channels, a9: enabled })
+      })
+      const wrapper = mountCheckout()
+      try {
+        await flushPromises()
+        expect(wrapper.find('[data-channel=a9]').exists()).toBe(false)
+        expect(wrapper.find('[data-channel=wxpay]').exists()).toBe(true)
+        expect(wallet).not.toHaveBeenCalled()
+        expect(createOrder).not.toHaveBeenCalled()
+      } finally {
+        wrapper.unmount()
+        wallet.mockRestore()
+      }
+    },
+  )
+
   it.each(['missing flag', 'disabled', 'missing method', 'stale response'])(
     'keeps other methods and never queries a wallet when %s', async mode => {
       const wallet = vi.spyOn(a9API, 'wallet').mockRejectedValue(new Error('unexpected wallet lookup'))

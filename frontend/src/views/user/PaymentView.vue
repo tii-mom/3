@@ -350,7 +350,7 @@ import { platformAccentBarClass, platformBadgeLightClass, platformBadgeClass, pl
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import { a9OrderError, matchesOrder, walletMatches } from '@/components/shop/a9PaymentSafety'
-import { capturePaymentSession } from '@/api/authSession'
+import { captureCheckoutReadSession, capturePaymentSession } from '@/api/authSession'
 import A9PaymentDialog from '@/components/shop/A9PaymentDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useA9WalletAuth } from '@/composables/useA9WalletAuth'
@@ -896,7 +896,7 @@ function shortA9Wallet(value?: string): string {
 }
 
 async function loadA9Wallet() {
-  const sameSession = capturePaymentSession()
+  const sameSession = captureCheckoutReadSession(user.value?.id)
   try {
     const res = (await a9API.wallet()).data
     if (!sameSession() || !a9Info.value) return
@@ -1315,7 +1315,7 @@ async function resumeWechatPaymentFromQuery() {
 onMounted(async () => {
   try {
     const accountID = user.value?.id
-    const sameSession = capturePaymentSession()
+    const sameSession = captureCheckoutReadSession(accountID)
     const res = await paymentAPI.getCheckoutInfo()
     if (accountID !== user.value?.id) return
     checkout.value = sameSession() ? res.data : { ...res.data, a9: undefined }
