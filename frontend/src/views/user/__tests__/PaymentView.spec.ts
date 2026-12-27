@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { a9API } from '@/api/a9'
 import { setSessionAccessToken } from '@/api/authSession'
@@ -47,12 +48,10 @@ vi.mock('vue-i18n', async () => {
   }
 })
 
+const authUser = reactive({ id: 31, username: 'demo-user', balance: 0 })
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
-    user: {
-      username: 'demo-user',
-      balance: 0,
-    },
+    user: authUser,
     refreshUser,
   }),
 }))
@@ -659,6 +658,180 @@ describe('PaymentView WeChat JSAPI flow', () => {
   })
 })
 
+
+describe('A9 checkout visibility', () => {
+  const mountCheckout = () => shallowMount(PaymentView, {
+    global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' },
+      PaymentMethodSelector: {
+        props: ['methods', 'selected'],
+        emits: ['select'],
+        template: `<button v-for="m in methods" :key="m.type" :data-channel="m.type" @click="$emit('select', m.type)" />`,
+      },
+      Teleport: true, Transition: false,
+    } },
+  })
+
+  const method = checkoutInfoFixture().data.methods.wxpay
+  const channels = { wxpay: method, alipay: method, a9: method }
+  const enabled = { enabled: true, requires_bound_wallet: true }
+
+  beforeEach(() => {
+    authUser.id = 31
+    routeState.query = {}
+    localStorage.clear()
+    setSessionAccessToken('local-only')
+    getCheckoutInfo.mockReset()
+    createOrder.mockReset()
+  })
+
+  const sessionToken = (id: number, sid: string, time: number) => {
+    const payload = btoa(JSON.stringify({ user_id: id, sid, iat: time })).replace(/=+$/, '')
+    return `header.${payload}.test`
+  }
+
+  it.each(['checkout', 'wallet'])('retains A9 on a same-session refresh during %s lookup', async phase => {
+    setSessionAccessToken(sessionToken(31, 'first', 1))
+    const refresh = () => setSessionAccessToken(sessionToken(31, 'first', 2), true)
+    getCheckoutInfo.mockImplementation(async () => {
+      if (phase === 'checkout') refresh()
+      return checkoutInfoFixture({ methods: channels, a9: enabled })
+    })
+    const wallet = vi.spyOn(a9API, 'wallet').mockImplementation(async () => {
+      if (phase === 'wallet') refresh()
+      return { data: { bound: true, wallet: { network: 'mainnet', wallet_address: 'same-user' } } } as any
+    })
+    const wrapper = mountCheckout()
+    try {
+      await flushPromises()
+      await wrapper.get('[data-channel=a9]').trigger('click')
+      expect(wrapper.text()).toContain('same-user')
+      expect(getCheckoutInfo).toHaveBeenCalledTimes(1)
+      expect(wallet).toHaveBeenCalledTimes(1)
+      expect(createOrder).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      wallet.mockRestore()
+    }
+  })
+
+  it.each(['other user', 'new session', 'other tab', 'no session ID', 'invalid token'])(
+    'discards the checkout on a refresh with %s', async mode => {
+      setSessionAccessToken(sessionToken(31, 'first', 1))
+      const wallet = vi.spyOn(a9API, 'wallet').mockRejectedValue(new Error('unexpected wallet lookup'))
+      getCheckoutInfo.mockImplementation(async () => {
+        if (mode === 'other tab') localStorage.setItem('a9_session_revision', 'new-login')
+        const id = mode === 'other user' ? 32 : 31
+        const sid = mode === 'no session ID' ? '' : mode === 'new session' ? 'second' : 'first'
+        setSessionAccessToken(mode === 'invalid token' ? 'invalid' : sessionToken(id, sid, 2), true)
+        return checkoutInfoFixture({ methods: channels, a9: enabled })
+      })
+      const wrapper = mountCheckout()
+      try {
+        await flushPromises()
+        expect(wrapper.find('[data-channel=a9]').exists()).toBe(false)
+        expect(wrapper.find('[data-channel=wxpay]').exists()).toBe(true)
+        expect(wallet).not.toHaveBeenCalled()
+        expect(createOrder).not.toHaveBeenCalled()
+      } finally {
+        wrapper.unmount()
+        wallet.mockRestore()
+      }
+    },
+  )
+
+  it.each(['success', 'failure'])('clears A9 when a wallet lookup crosses sessions on %s', async result => {
+    setSessionAccessToken(sessionToken(31, 'first', 1))
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods: channels, a9: enabled }))
+    const wallet = vi.spyOn(a9API, 'wallet').mockImplementation(async () => {
+      setSessionAccessToken(sessionToken(31, 'second', 2), true)
+      if (result === 'failure') throw new Error('wallet unavailable')
+      return { data: { bound: true, wallet: { network: 'mainnet', wallet_address: 'stale-wallet' } } } as any
+    })
+    const wrapper = mountCheckout()
+    try {
+      await flushPromises()
+      expect(wallet).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('[data-channel=a9]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('stale-wallet')
+      expect(wrapper.find('[data-channel=wxpay]').exists()).toBe(true)
+      expect(wrapper.find('[data-channel=alipay]').exists()).toBe(true)
+      expect(createOrder).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      wallet.mockRestore()
+    }
+  })
+
+  it.each(['missing flag', 'disabled', 'missing method', 'stale response'])(
+    'keeps other methods and never queries a wallet when %s', async mode => {
+      const wallet = vi.spyOn(a9API, 'wallet').mockRejectedValue(new Error('unexpected wallet lookup'))
+      getCheckoutInfo.mockImplementation(async () => {
+        if (mode === 'stale response') setSessionAccessToken('another-session')
+        return checkoutInfoFixture({
+          methods: mode === 'missing method' ? { wxpay: method, alipay: method } : channels,
+          a9: mode === 'missing flag' ? undefined : { ...enabled, enabled: mode !== 'disabled' },
+        })
+      })
+      const wrapper = mountCheckout()
+      try {
+        await flushPromises()
+        expect(wrapper.find('[data-channel=a9]').exists()).toBe(false)
+        expect(wrapper.find('[data-channel=wxpay]').exists()).toBe(true)
+        expect(wrapper.find('[data-channel=alipay]').exists()).toBe(true)
+        expect(wallet).not.toHaveBeenCalled()
+        expect(createOrder).not.toHaveBeenCalled()
+      } finally {
+        wrapper.unmount()
+        wallet.mockRestore()
+      }
+    },
+  )
+
+  it('discards the previous account’s checkout response after switching users', async () => {
+    const wallet = vi.spyOn(a9API, 'wallet').mockRejectedValue(new Error('unexpected wallet lookup'))
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods: channels, a9: enabled }))
+    const wrapper = mountCheckout()
+    try {
+      authUser.id = 32
+      await flushPromises()
+      expect(wrapper.find('[data-channel=a9]').exists()).toBe(false)
+      expect(wallet).not.toHaveBeenCalled()
+      expect(createOrder).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      wallet.mockRestore()
+      authUser.id = 31
+    }
+  })
+
+  it.each(['same tab', 'another tab'])('drops A9 after changing accounts in %s', async mode => {
+    const wallet = vi.spyOn(a9API, 'wallet').mockResolvedValue({
+      data: { bound: true, wallet: { network: 'mainnet', wallet_address: 'first-user' } },
+    } as any)
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods: channels, a9: enabled }))
+    const wrapper = mountCheckout()
+    try {
+      await flushPromises()
+      await wrapper.get('[data-channel=a9]').trigger('click')
+      expect(wrapper.text()).toContain('first-user')
+      if (mode === 'same tab') authUser.id = 32
+      else {
+        localStorage.setItem('a9_session_revision', 'another-tab')
+        window.dispatchEvent(new StorageEvent('storage', { key: 'a9_session_revision' }))
+      }
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('first-user')
+      expect(wrapper.find('[data-channel=a9]').exists()).toBe(false)
+      expect(wrapper.find('[data-channel=wxpay]').exists()).toBe(true)
+      expect(createOrder).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      wallet.mockRestore()
+      authUser.id = 31
+    }
+  })
+})
 
 describe('A9 checkout recovery', () => {
   it.each(['conflict', 'network timeout', 'missing invoice', 'wrong target', 'same pending order'])(

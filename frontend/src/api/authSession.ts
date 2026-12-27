@@ -51,6 +51,31 @@ export function capturePaymentSession() {
     stamp === revision && stamp === readRevision()
 }
 
+// Only compare the server's refresh-family marker for read-only UI responses.
+// The backend authenticates every request. Orders and wallet handoffs still
+// require the exact access token via capturePaymentSession().
+function checkoutSessionID(token: string | null, userID: number | undefined): string | null {
+  if (!token || !Number.isSafeInteger(userID)) return null
+  try {
+    const parts = token.split('.')
+    if (parts.length !== 3) return null
+    const payload = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const { user_id, sid } = JSON.parse(atob(payload))
+    return user_id === userID && typeof sid === 'string' && sid.trim() ? sid : null
+  } catch {
+    return null
+  }
+}
+
+export function captureCheckoutReadSession(userID: number | undefined) {
+  const sameToken = capturePaymentSession()
+  const stamp = revision
+  const sessionID = checkoutSessionID(accessToken, userID)
+  return () => sameToken() || (sessionID !== null && stamp !== undefined &&
+    stamp === revision && stamp === readRevision() &&
+    sessionID === checkoutSessionID(accessToken, userID))
+}
+
 export function getSessionCSRFToken(): string | null {
   return sessionStorage.getItem(CSRF_TOKEN_KEY)
 }

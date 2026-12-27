@@ -69,6 +69,7 @@ services:
       - A9_TONCENTER_API_KEY=${A9_TONCENTER_API_KEY:-}
       - A9_PAYMENT_ENABLED=${A9_PAYMENT_ENABLED:-true}
       - A9_UNIFIED_CHECKOUT_ENABLED=${A9_UNIFIED_CHECKOUT_ENABLED:-false}
+      - A9_UNIFIED_CHECKOUT_ALLOWED_USER_IDS=${A9_UNIFIED_CHECKOUT_ALLOWED_USER_IDS:-}
       - A9_PAYMENT_TTL_MINUTES=${A9_PAYMENT_TTL_MINUTES:-30}
 
       # =======================================================================

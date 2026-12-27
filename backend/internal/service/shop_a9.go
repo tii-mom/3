@@ -568,7 +568,7 @@ WHERE a.id=$1 AND a.user_id=$2 AND a.tenant_id=1 AND a.status='pending'
   )`
 
 func (s *ShopService) consumeA9WalletAttempt(ctx context.Context, userID int64, r *a9PaymentRecord, validUntil int64) error {
-	if r.OrderType != payment.OrderTypeShop && !s.a9.cfg.UnifiedCheckoutEnabled {
+	if r.OrderType != payment.OrderTypeShop && !s.a9.cfg.unifiedCheckoutAllowed(userID) {
 		return infraerrors.ServiceUnavailable("A9_UNIFIED_PAUSED", "A9 recharge and subscription checkout is paused")
 	}
 	result, err := s.db.ExecContext(ctx, a9ConsumeAttemptSQL, r.ID, userID, validUntil,
@@ -595,7 +595,7 @@ func (s *ShopService) PrepareA9Payment(ctx context.Context, userID, paymentID in
 		return nil, err
 	}
 	// Existing receipts, status queries, and settlement must still work while paused.
-	if record.OrderType != payment.OrderTypeShop && !s.a9.cfg.UnifiedCheckoutEnabled {
+	if record.OrderType != payment.OrderTypeShop && !s.a9.cfg.unifiedCheckoutAllowed(userID) {
 		return nil, infraerrors.ServiceUnavailable("A9_UNIFIED_PAUSED", "A9 recharge and subscription checkout is paused")
 	}
 	if record.WalletAttempted {

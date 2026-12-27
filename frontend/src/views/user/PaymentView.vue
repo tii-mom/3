@@ -319,6 +319,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useEventListener } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { usePaymentStore } from '@/stores/payment'
@@ -349,7 +350,7 @@ import { platformAccentBarClass, platformBadgeLightClass, platformBadgeClass, pl
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import { a9OrderError, matchesOrder, walletMatches } from '@/components/shop/a9PaymentSafety'
-import { capturePaymentSession } from '@/api/authSession'
+import { captureCheckoutReadSession, capturePaymentSession } from '@/api/authSession'
 import A9PaymentDialog from '@/components/shop/A9PaymentDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useA9WalletAuth } from '@/composables/useA9WalletAuth'
@@ -583,11 +584,40 @@ const tabs = computed(() => {
   return result
 })
 
-const visibleMethods = computed(() => getVisibleMethods(checkout.value.methods))
+// A provider key on its own never grants access to account-specific A9 checkout.
+const a9Info = computed(() => checkout.value.a9?.enabled === true && checkout.value.methods?.a9
+  ? checkout.value.a9
+  : undefined)
+const visibleMethods = computed(() => {
+  const methods = getVisibleMethods(checkout.value.methods)
+  if (!a9Info.value) delete methods.a9
+  return methods
+})
 const enabledMethods = computed(() => Object.keys(visibleMethods.value))
 const validAmount = computed(() => amount.value ?? 0)
-const a9Info = computed(() => checkout.value.a9)
-const isA9Selected = computed(() => selectedMethod.value === 'a9')
+const isA9Selected = computed(() => selectedMethod.value === 'a9' && !!a9Info.value)
+
+// Do not carry over wallet details or a pending handoff to a different account.
+// This only closes local UI. Existing orders remain recoverable by their owner.
+function clearAccountCheckout() {
+  checkout.value.a9 = undefined
+  a9Wallet.value = null
+  a9Dialog.open = false
+  a9Dialog.invoice = null
+  unresolvedA9 = ''
+  a9Paid.value = false
+  a9PaidOrderType.value = ''
+  if (selectedMethod.value === 'a9') {
+    selectedMethod.value = ''
+    selectedPlan.value = null
+    amount.value = null
+  }
+}
+watch(() => user.value?.id, clearAccountCheckout, { flush: 'sync' })
+useEventListener('storage', () => {
+  if (!capturePaymentSession()()) clearAccountCheckout()
+})
+
 const balanceRechargeMultiplier = computed(() => {
   const multiplier = checkout.value.balance_recharge_multiplier
   return Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1
@@ -866,19 +896,27 @@ function shortA9Wallet(value?: string): string {
 }
 
 async function loadA9Wallet() {
+  const sameSession = captureCheckoutReadSession(user.value?.id)
   try {
     const res = (await a9API.wallet()).data
-    a9Wallet.value = res.bound ? (res.wallet || null) : null
+    if (sameSession() && a9Info.value) {
+      a9Wallet.value = res.bound ? (res.wallet || null) : null
+    }
   } catch {
     a9Wallet.value = null
+  } finally {
+    // A different login invalidates the checkout itself, even on a failed read.
+    if (!sameSession()) clearAccountCheckout()
   }
 }
 
 async function connectA9Wallet() {
-  if (bindingA9.value) return
+  if (bindingA9.value || !a9Info.value) return
   errorMessage.value = ''
   try {
-    a9Wallet.value = await bindA9Wallet()
+    const wallet = await bindA9Wallet()
+    if (!a9Info.value) return
+    a9Wallet.value = wallet
     appStore.showSuccess('TON 钱包已绑定，可继续使用 A9 支付')
   } catch (error: any) {
     errorMessage.value = error?.message || '连接并绑定 TON 钱包失败，请重试'
@@ -1280,9 +1318,12 @@ async function resumeWechatPaymentFromQuery() {
 
 onMounted(async () => {
   try {
+    const accountID = user.value?.id
+    const sameSession = captureCheckoutReadSession(accountID)
     const res = await paymentAPI.getCheckoutInfo()
-    checkout.value = res.data
-    if (res.data.a9?.enabled) {
+    if (accountID !== user.value?.id) return
+    checkout.value = sameSession() ? res.data : { ...res.data, a9: undefined }
+    if (a9Info.value) {
       void loadA9Wallet()
     }
     if (enabledMethods.value.length) {
