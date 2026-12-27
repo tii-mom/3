@@ -7,7 +7,7 @@ import (
 
 const maxA9UnifiedCheckoutUsers = 100
 
-// Parse once at startup. A missing or malformed list denies the entire rollout
+// In list mode, a missing or malformed list denies new unified checkout
 // without disabling existing shop payments, wallet login or receipt checks.
 func parseA9UnifiedCheckoutUserIDs(raw string) map[int64]struct{} {
 	ids := make(map[int64]struct{})
@@ -32,5 +32,5 @@ func parseA9UnifiedCheckoutUserIDs(raw string) map[int64]struct{} {
 // users.id and separately check payment readiness and business rules.
 func (c A9RuntimeConfig) unifiedCheckoutAllowed(userID int64) bool {
 	_, listed := c.unifiedCheckoutUserIDs[userID]
-	return c.UnifiedCheckoutEnabled && userID > 0 && listed
+	return c.UnifiedCheckoutEnabled && userID > 0 && (c.unifiedCheckoutAll || listed)
 }

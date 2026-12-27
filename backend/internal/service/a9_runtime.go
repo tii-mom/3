@@ -38,6 +38,7 @@ type A9RuntimeConfig struct {
 	TonCenterAPIKey        string
 	PaymentEnabled         bool
 	UnifiedCheckoutEnabled bool
+	unifiedCheckoutAll     bool
 	unifiedCheckoutUserIDs map[int64]struct{}
 	ConfigError            string
 }
@@ -66,9 +67,17 @@ func loadA9RuntimeConfig() A9RuntimeConfig {
 		PaymentEnabled:  envBool("A9_PAYMENT_ENABLED", true),
 		// Explicit opt-in. Never infer this from the existing shop switch.
 		UnifiedCheckoutEnabled: os.Getenv("A9_UNIFIED_CHECKOUT_ENABLED") == "true",
-		unifiedCheckoutUserIDs: parseA9UnifiedCheckoutUserIDs(os.Getenv("A9_UNIFIED_CHECKOUT_ALLOWED_USER_IDS")),
 		DappOrigin:             strings.TrimRight(envString("A9_DAPP_ORIGIN", DefaultA9DappOrigin), "/"),
 	}
+	// Never treat an invalid list as an empty one, or an invalid mode as list mode.
+	ids := os.Getenv("A9_UNIFIED_CHECKOUT_ALLOWED_USER_IDS")
+	switch os.Getenv("A9_UNIFIED_CHECKOUT_ALL_USERS") {
+	case "", "false":
+		cfg.unifiedCheckoutUserIDs = parseA9UnifiedCheckoutUserIDs(ids)
+	case "true":
+		cfg.unifiedCheckoutAll = ids == ""
+	}
+
 	switch cfg.Network {
 	case "mainnet":
 		cfg.ChainID = a9.Mainnet
