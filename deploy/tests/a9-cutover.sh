@@ -33,6 +33,7 @@ launch() {
     -e SERVER_PORT="$port" -e SERVER_HOST=127.0.0.1 -e AUTO_SETUP=true -e DATA_DIR=/tmp \
     -e DATABASE_HOST=127.0.0.1 -e DATABASE_DBNAME=fixture -e DATABASE_USER=postgres -e DATABASE_PASSWORD=fixture \
     -e REDIS_HOST=127.0.0.1 -e A9_UNIFIED_CHECKOUT_ENABLED="$enabled" -e A9_PAYMENT_ENABLED=true \
+    -e A9_UNIFIED_CHECKOUT_ALLOWED_USER_IDS="${fixture_id:-}" \
     -e A9_DAPP_ORIGIN=https://fixture.invalid -e A9_TONCENTER_API_URL=http://127.0.0.1:1/v3 \
     -e A9_TONCENTER_V2_API_URL=http://127.0.0.1:1/v2 \
     -e A9_MERCHANT_WALLET="0:$(printf 'a%.0s' {1..64})" -e A9_JETTON_MASTER_ADDRESS="0:$(printf 'b%.0s' {1..64})" \
@@ -63,6 +64,9 @@ def request(path, data=None, reject=None):
     req = urllib.request.Request(url + path, data=body, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=8) as response:
+            if path == 'payment/checkout-info':
+                policy = response.headers.get('Cache-Control', '')
+                assert 'private' in policy and 'no-store' in policy
             result = json.load(response)
         assert not reject, (phase, path, 'unexpected success')
         return result.get('data', result)
@@ -81,14 +85,22 @@ session = request('auth/login', {'email':'fixture@example.invalid', 'password':o
 headers['Authorization'] = 'Bearer ' + session['access_token']
 if phase != 'baseline':
     active = phase == 'candidate'
-    assert request('payment/checkout-info')['a9']['enabled'] is active
-    for kind, amount, plan in [('balance',9.99,0), ('subscription',19.99,502)]:
-        order = dict(amount=amount, payment_type='a9', order_type=kind, plan_id=plan)
-        if active:
+    # A different authenticated account must never inherit a cached method.
+    original = headers['Authorization']
+    other = request('auth/login', {'email':'unlisted@example.invalid', 'password':os.environ['FIXTURE_PASSWORD']})
+    for token, allowed in [(original,active),('Bearer ' + other['access_token'],False),(original,active)]:
+        headers['Authorization'] = token
+        info = request('payment/checkout-info')
+        assert info['a9']['enabled'] is allowed
+        assert ('a9' in info['methods']) is allowed
+        if not allowed:
+            for kind, amount, plan in [('balance',9.99,0), ('subscription',19.99,502)]:
+                request('payment/orders', dict(amount=amount, payment_type='a9', order_type=kind, plan_id=plan), reject=(503,))
+    if active:
+        for kind, amount, plan in [('balance',9.99,0), ('subscription',19.99,502)]:
+            order = dict(amount=amount, payment_type='a9', order_type=kind, plan_id=plan)
             request('payment/orders', order)
             request('payment/orders', order, reject=(409,))
-        else:
-            request('payment/orders', order, reject=(503,))
 print('PASS',phase,'readiness, wallet challenge, rejection of unsigned login, fixture login and checkout policy')
 PY
 }
@@ -98,8 +110,11 @@ launch baseline false 8080
 sql -v password="$FIXTURE_PASSWORD" <<'SQL'
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 INSERT INTO users(email,password_hash,role,status)
-VALUES ('fixture@example.invalid',crypt(:'password',gen_salt('bf',10)),'user','active');
+VALUES ('fixture@example.invalid',crypt(:'password',gen_salt('bf',10)),'user','active'),
+       ('unlisted@example.invalid',crypt(:'password',gen_salt('bf',10)),'user','active');
 SQL
+fixture_id=$(sql -c "SELECT id FROM users WHERE email='fixture@example.invalid'")
+[[ "$fixture_id" =~ ^[1-9][0-9]*$ ]]
 probe baseline
 [[ "$(sql -c "SELECT count(*) FROM schema_migrations WHERE filename ~ '^21[78]_'")" == 2 ]]
 [[ "$(sql -c "SELECT count(*) FROM schema_migrations WHERE filename ~ '^(219|220|221)_'")" == 0 ]]

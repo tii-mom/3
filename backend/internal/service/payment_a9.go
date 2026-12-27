@@ -33,12 +33,12 @@ type A9CheckoutInfo struct {
 
 // A9CheckoutInfo computes the available A9 option from the same runtime config
 // and admin pricing settings used by the existing shop A9 checkout.
-func (s *PaymentService) A9CheckoutInfo(ctx context.Context, cfg *PaymentConfig) *A9CheckoutInfo {
+func (s *PaymentService) A9CheckoutInfo(ctx context.Context, cfg *PaymentConfig, userID int64) *A9CheckoutInfo {
 	info := &A9CheckoutInfo{RequiresBoundWallet: true}
 	if s == nil || s.shopService == nil || cfg == nil || !cfg.Enabled {
 		return info
 	}
-	if !s.shopService.a9.cfg.UnifiedCheckoutEnabled || !s.shopService.a9.cfg.PaymentReady() {
+	if !s.shopService.a9.cfg.unifiedCheckoutAllowed(userID) || !s.shopService.a9.cfg.PaymentReady() {
 		return info
 	}
 	settings, err := s.shopService.loadA9PricingSettings(ctx)
@@ -64,7 +64,7 @@ func (s *PaymentService) CreateA9Order(ctx context.Context, req CreateOrderReque
 	if s.shopService == nil || cfg == nil {
 		return nil, infraerrors.ServiceUnavailable("A9_PAYMENT_UNAVAILABLE", "A9 payment is not configured")
 	}
-	if !s.shopService.a9.cfg.UnifiedCheckoutEnabled {
+	if !s.shopService.a9.cfg.unifiedCheckoutAllowed(req.UserID) {
 		return nil, infraerrors.ServiceUnavailable("A9_UNIFIED_PAUSED", "A9 recharge and subscription checkout is paused")
 	}
 	plan, err := s.validateOrderInput(ctx, req, cfg)

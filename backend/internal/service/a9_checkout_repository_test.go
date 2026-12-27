@@ -17,5 +17,7 @@ func TestA9R2CheckoutPostgres18(t *testing.T) {
 	db := service.A9LedgerCluster(t)
 	require.NoError(t, repository.ApplyMigrations(context.Background(), db))
 	c := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
-	service.CheckA9Checkout(t, db, c, repository.NewUserRepository(c, db), repository.NewGroupRepository(c, db))
+	shop, pay, _ := service.A9LedgerServices(db, c, repository.NewUserRepository(c, db), repository.NewGroupRepository(c, db),
+		repository.NewUserSubscriptionRepository(c), repository.NewRedeemCodeRepository(c))
+	service.CheckA9Checkout(t, db, shop, pay)
 }

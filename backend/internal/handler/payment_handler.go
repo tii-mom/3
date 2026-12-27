@@ -94,6 +94,13 @@ func (h *PaymentHandler) GetPlans(c *gin.Context) {
 // payment methods with limits, subscription plans, and configuration.
 // GET /api/v1/payment/checkout-info
 func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
+	// Payment options can differ between two accounts on the same device.
+	c.Header("Cache-Control", "private, no-store")
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok || subject.UserID <= 0 {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
 	ctx := c.Request.Context()
 
 	// Fetch limits (methods + global range)
@@ -112,17 +119,8 @@ func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 
 	// Fetch plans with group info
 	plans, _ := h.configService.ListPlansForSale(ctx)
-	a9Info := h.paymentService.A9CheckoutInfo(ctx, cfg)
-	if a9Info.Enabled {
-		if limitsResp.Methods == nil {
-			limitsResp.Methods = map[string]service.MethodLimits{}
-		}
-		limitsResp.Methods["a9"] = service.MethodLimits{
-			PaymentType: "a9", DisplayName: "A9 代币（TON）", Currency: payment.DefaultPaymentCurrency,
-			FeeRate: 0, DailyLimit: a9Info.DailyLimit, SingleMin: a9Info.MinAmount, SingleMax: a9Info.MaxAmount,
-		}
-		limitsResp.GlobalMin, limitsResp.GlobalMax = checkoutGlobalLimits(limitsResp.Methods)
-	}
+	a9Info := h.paymentService.A9CheckoutInfo(ctx, cfg, subject.UserID)
+	limits := checkoutMethodLimits(limitsResp, a9Info)
 	groupInfo := h.configService.GetGroupInfoMap(ctx, plans)
 	planList := make([]checkoutPlan, 0, len(plans))
 	for _, p := range plans {
@@ -144,9 +142,9 @@ func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 	}
 
 	response.Success(c, checkoutInfoResponse{
-		Methods:                   limitsResp.Methods,
-		GlobalMin:                 limitsResp.GlobalMin,
-		GlobalMax:                 limitsResp.GlobalMax,
+		Methods:                   limits.Methods,
+		GlobalMin:                 limits.GlobalMin,
+		GlobalMax:                 limits.GlobalMax,
 		Plans:                     planList,
 		BalanceDisabled:           cfg.BalanceDisabled,
 		BalanceRechargeMultiplier: cfg.BalanceRechargeMultiplier,
@@ -158,6 +156,26 @@ func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 		AlipayForceQRCode:         cfg.AlipayForceQRCode,
 		A9:                        a9Info,
 	})
+}
+
+// Reserve the A9 method for the account-specific decision. A custom provider
+// cannot advertise it, and no request mutates the provider method map.
+func checkoutMethodLimits(base *service.MethodLimitsResponse, a9 *service.A9CheckoutInfo) service.MethodLimitsResponse {
+	methods := make(map[string]service.MethodLimits, len(base.Methods)+1)
+	for key, method := range base.Methods {
+		if strings.EqualFold(strings.TrimSpace(key), "a9") {
+			continue
+		}
+		methods[key] = method
+	}
+	if a9 != nil && a9.Enabled {
+		methods["a9"] = service.MethodLimits{
+			PaymentType: "a9", DisplayName: "A9 代币（TON）", Currency: payment.DefaultPaymentCurrency,
+			FeeRate: 0, DailyLimit: a9.DailyLimit, SingleMin: a9.MinAmount, SingleMax: a9.MaxAmount,
+		}
+	}
+	minAmount, maxAmount := checkoutGlobalLimits(methods)
+	return service.MethodLimitsResponse{Methods: methods, GlobalMin: minAmount, GlobalMax: maxAmount}
 }
 
 // checkoutGlobalLimits mirrors the union semantics of GetAvailableMethodLimits
