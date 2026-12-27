@@ -34,6 +34,7 @@ func TestA9UnifiedCheckoutUserIDs(t *testing.T) {
 }
 
 func TestA9UnifiedCheckoutAllowed(t *testing.T) {
+	t.Setenv("A9_UNIFIED_CHECKOUT_ALL_USERS", "")
 	t.Setenv("A9_UNIFIED_CHECKOUT_ALLOWED_USER_IDS", "741852963, 12")
 	for _, off := range []string{"", "false", "TRUE", "true ", "yes", "1"} {
 		t.Setenv("A9_UNIFIED_CHECKOUT_ENABLED", off)
@@ -58,4 +59,51 @@ func TestA9UnifiedCheckoutAllowed(t *testing.T) {
 		require.Equal(t, cfg.WalletLoginReady(), blocked.WalletLoginReady())
 	}
 	require.True(t, cfg.unifiedCheckoutAllowed(12), "a later config load must not mutate an existing snapshot")
+}
+
+func TestA9UnifiedCheckoutAllUsers(t *testing.T) {
+	t.Setenv("A9_UNIFIED_CHECKOUT_ENABLED", "true")
+	t.Setenv("A9_UNIFIED_CHECKOUT_ALL_USERS", "true")
+	t.Setenv("A9_UNIFIED_CHECKOUT_ALLOWED_USER_IDS", "")
+	all := loadA9RuntimeConfig()
+	for _, id := range []int64{-1, 0, 1, 12, math.MaxInt64} {
+		require.Equal(t, id > 0, all.unifiedCheckoutAllowed(id))
+	}
+
+	for _, tc := range []struct {
+		mode, ids     string
+		listed, other bool
+	}{
+		{"", "12", true, false},
+		{"false", "12", true, false},
+		{"false", "", false, false},
+		{"true", "", true, true},
+		{"true", "12", false, false},
+		{"true", " ", false, false},
+		{"true", "12,*", false, false},
+		{"true", "12,12", false, false},
+		{"TRUE", "", false, false},
+		{" true", "", false, false},
+		{"true ", "12", false, false},
+		{"FALSE", "12", false, false},
+		{"1", "12", false, false},
+		{"yes", "12", false, false},
+		{" ", "12", false, false},
+	} {
+		t.Setenv("A9_UNIFIED_CHECKOUT_ALL_USERS", tc.mode)
+		t.Setenv("A9_UNIFIED_CHECKOUT_ALLOWED_USER_IDS", tc.ids)
+		cfg := loadA9RuntimeConfig()
+		require.Equal(t, tc.listed, cfg.unifiedCheckoutAllowed(12), "%+v", tc)
+		require.Equal(t, tc.other, cfg.unifiedCheckoutAllowed(13), "%+v", tc)
+		require.Equal(t, all.PaymentReady(), cfg.PaymentReady())
+		require.Equal(t, all.WalletLoginReady(), cfg.WalletLoginReady())
+	}
+
+	t.Setenv("A9_UNIFIED_CHECKOUT_ALL_USERS", "true")
+	t.Setenv("A9_UNIFIED_CHECKOUT_ALLOWED_USER_IDS", "")
+	for _, off := range []string{"", "false", "TRUE", "true ", "1"} {
+		t.Setenv("A9_UNIFIED_CHECKOUT_ENABLED", off)
+		require.False(t, loadA9RuntimeConfig().unifiedCheckoutAllowed(12))
+	}
+	require.True(t, all.unifiedCheckoutAllowed(12), "an existing snapshot is immutable")
 }
