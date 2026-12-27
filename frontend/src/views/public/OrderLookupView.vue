@@ -118,11 +118,11 @@ function copyQQ() {
     <main class="lk-wrap lk-main">
       <section class="lk-head">
         <span class="lk-eyebrow">ORDER LOOKUP / 订单查询</span>
-        <h1>查你的订单</h1>
+        <h1>查看订单进度</h1>
         <p>输入订单号和下单时填写的联系方式，查看进度并补交所需信息。订单号在支付完成页和下单后的提示里都能找到。</p>
       </section>
 
-      <section class="lk-card lk-search">
+      <form class="lk-card lk-search" :aria-busy="loading" @submit.prevent="!loading && search()">
         <div class="lk-fields">
           <label class="lk-field">
             <span>订单号</span>
@@ -133,7 +133,7 @@ function copyQQ() {
             <input v-model="contact" type="text" placeholder="下单时填写的手机号或邮箱" autocomplete="off" />
           </label>
         </div>
-        <button type="button" class="lk-submit" :disabled="loading" @click="search">
+        <button type="submit" class="lk-submit" :disabled="loading">
           {{ loading ? '查询中…' : '查询订单' }}
         </button>
         <p class="lk-help">
@@ -141,7 +141,7 @@ function copyQQ() {
           <button type="button" class="lk-help__copy" @click="copyQQ">{{ QQ_AFTERSALES }}</button>
           ，把订单号发过去，人工帮你查。
         </p>
-      </section>
+      </form>
 
       <section v-if="order" class="lk-card">
         <header class="lk-order__head">
@@ -207,7 +207,7 @@ function copyQQ() {
         </div>
       </section>
 
-      <section v-else-if="searched && !loading" class="lk-empty">
+      <section v-else-if="searched && !loading" class="lk-empty" role="status">
         <p class="lk-empty__title">没有查到这张订单</p>
         <p class="lk-empty__hint">请核对订单号与联系方式是否与下单时一致；确实找不到就把订单号发给售后 QQ。</p>
       </section>
@@ -275,8 +275,8 @@ function copyQQ() {
   border: 1px solid var(--ui-line);
   background: var(--ui-surface-muted);
   padding-inline: 15px;
-  font-size: 15px;
-  height: 48px;
+  font-size: 16px;
+  height: 50px;
   width: 100%;
   border-radius: 11px;
 }
@@ -316,5 +316,16 @@ function copyQQ() {
   .lk-fields, .lk-meta { grid-template-columns: 1fr; }
   .lk-field input { font-size: 16px; }
   .lk-main { padding-top: 52px; }
+}
+.lk-card.lk-search { box-shadow: 0 20px 46px -38px #15151540; }
+.lk-order__head { padding-bottom: 4px; }
+.lk-order__no { font: 12px/1.7 ui-monospace, monospace; }
+.lk-submit { transition: background .2s ease, color .2s ease; }
+.lk-head::after { opacity: .5; }
+.lk-card:focus-within { border-color: color-mix(in srgb, var(--ui-signal) 30%, var(--ui-line)); }
+@media (max-width: 620px) {
+  .lk-head::after { display: none; }
+  .lk-field { min-width: 0; }
+  .lk-main { padding-top: 28px; }
 }
 </style>

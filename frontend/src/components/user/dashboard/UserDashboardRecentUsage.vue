@@ -1,8 +1,8 @@
 <template>
-  <div class="card">
-    <div class="flex items-center justify-between border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-      <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('dashboard.recentUsage') }}</h2>
-      <span class="badge badge-gray">{{ t('dashboard.last7Days') }}</span>
+  <div class="card h-full">
+    <div class="flex items-center justify-between flex-wrap gap-2 border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+      <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('dashboard.recentUsage') }}</h2>
+      <span class="text-xs tabular-nums text-gray-500 dark:text-dark-400">{{ range || t('dashboard.last7Days') }}</span>
     </div>
     <div class="p-4 sm:p-5">
       <div v-if="loading" class="flex items-center justify-center py-12">
@@ -14,7 +14,7 @@
       <div v-else class="divide-y divide-gray-100 dark:divide-dark-700">
         <div v-for="log in data" :key="log.id" class="flex min-h-16 items-center justify-between gap-3 py-3">
           <div class="flex min-w-0 items-center gap-3">
-            <div class="flex h-9 w-9 flex-none items-center justify-center border border-gray-200 dark:border-dark-600">
+            <div class="flex h-9 w-9 flex-none items-center justify-center rounded-lg border border-gray-200 dark:border-dark-600">
               <Icon name="beaker" size="md" class="text-primary-600 dark:text-primary-400" />
             </div>
             <div class="min-w-0">
@@ -51,6 +51,7 @@ import type { UsageLog } from '@/types'
 defineProps<{
   data: UsageLog[]
   loading: boolean
+  range?: string
 }>()
 const { t } = useI18n()
 const formatCost = (c: number) => c.toFixed(4)

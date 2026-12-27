@@ -1,7 +1,7 @@
 <template>
-  <div class="card">
+  <div class="card h-full dashboard-actions">
     <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-      <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('dashboard.quickActions') }}</h2>
+      <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('dashboard.quickActions') }}</h2>
     </div>
     <div class="divide-y divide-gray-100 px-4 dark:divide-dark-700">
       <button @click="router.push('/keys')" class="group flex min-h-16 w-full items-center gap-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500">
@@ -81,3 +81,17 @@ onMounted(() => {
   void refreshBatchImageAccess()
 })
 </script>
+
+<style scoped>
+.dashboard-actions button { transition: color .16s ease; }
+.dashboard-actions button > div:first-child { transition: background-color .16s, color .16s; }
+.dashboard-actions button:hover > div:first-child, .dashboard-actions button:focus-visible > div:first-child {
+  background: var(--ui-brand-soft);
+  border-color: var(--ui-brand-soft);
+}
+.dashboard-actions button:hover > div p:first-child { color: var(--ui-link); }
+.dashboard-actions button > svg { transition: color .16s, transform .16s; }
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-actions button:hover > svg { transform: translateX(2px); }
+}
+</style>

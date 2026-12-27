@@ -405,3 +405,31 @@
   .sh-hero__fact svg { width: 13px; }
   .sh-hero__actions .sh-btn--primary { gap: 10px; }
 }
+
+.sh-nav__in, .sh-wrap { width: min(1200px, calc(100% - 40px)); }
+.sh-nav__links a { position: relative; padding-block: 12px; }
+.sh-nav__links a::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 5px;
+  height: 2px;
+  background: var(--ui-signal);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.sh-nav__links a:is(:hover, :focus-visible)::after { transform: scaleX(1); }
+.sh-nav__drawer { max-height: calc(100dvh - 70px); overflow-y: auto; }
+.sh-tabs { column-gap: clamp(16px, 2.2vw, 30px); }
+.sh-tab { min-height: 46px; }
+.sh-tab:focus-visible { outline-offset: -2px; }
+#plans, #shop, .sh-group { scroll-margin-block-start: 92px; }
+@media (max-width: 640px) {
+  .sh-wrap, .sh-nav__in { width: calc(100% - 32px); }
+  .sh-nav__login { display: none; }
+  .sh-nav__actions .sh-btn { min-height: 40px; }
+  .sh-tabs { flex-wrap: nowrap; overflow-x: auto; padding-top: 3px; scroll-snap-type: x proximity; }
+  .sh-tab { flex: none; scroll-snap-align: start; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sh-nav__links a::after { transition: transform .2s ease; }
+}

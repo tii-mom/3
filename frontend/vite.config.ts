@@ -546,14 +546,17 @@ function isSafeImageUrl(value: string): boolean {
 function injectBranding(html: string, config: { site_name?: string; site_logo?: string }): string {
   let brandedHtml = html
   const siteName = config.site_name?.trim()
+  // The Vite plugin is compiled separately from the application. Keep its first
+  // paint consistent with the public mark, without importing client modules.
+  const primaryBrand = !siteName || /^(?:3api(?:\.shop)?|sub2api)$/i.test(siteName)
   if (siteName) {
     brandedHtml = brandedHtml.replace(
       /<title>[^<]*<\/title>/i,
-      `<title>${escapeHtml(siteName)} - AI API Gateway</title>`,
+      `<title>${escapeHtml(primaryBrand ? '3API' : siteName)} - AI API Gateway</title>`,
     )
   }
 
-  const siteLogo = config.site_logo?.trim()
+  const siteLogo = primaryBrand ? '/logo.svg' : config.site_logo?.trim()
   if (siteLogo && isSafeImageUrl(siteLogo)) {
     brandedHtml = brandedHtml.replace(
       /<link\s+rel=["']icon["'][^>]*>/i,

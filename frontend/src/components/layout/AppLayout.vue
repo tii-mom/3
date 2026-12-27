@@ -1,5 +1,6 @@
 <template>
   <div class="app-shell-redesign min-h-screen bg-gray-50 dark:bg-dark-950">
+    <a href="#main-content" class="jump-to-content">{{ skipLabel }}</a>
     <!-- Sidebar -->
     <AppSidebar />
 
@@ -29,6 +30,7 @@
 import '@/styles/onboarding.css'
 import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { useOnboardingTour } from '@/composables/useOnboardingTour'
@@ -36,6 +38,8 @@ import { useOnboardingStore } from '@/stores/onboarding'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
 
+const { locale } = useI18n()
+const skipLabel = computed(() => locale.value?.startsWith('zh') ? '跳至主要内容' : 'Skip to content')
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const route = useRoute()
@@ -56,3 +60,22 @@ onMounted(() => {
 
 defineExpose({ replayTour })
 </script>
+
+<style scoped>
+.jump-to-content {
+  position: fixed;
+  top: .5rem;
+  left: .5rem;
+  z-index: 50;
+  padding: .7rem 1rem;
+  color: var(--ui-ink);
+  background: var(--ui-surface);
+  border-radius: .55rem;
+  transform: translateY(-160%);
+}
+.jump-to-content:focus-visible { transform: translateY(0); outline: 2px solid var(--ui-link); }
+#main-content { scroll-margin-block-start: 4.5rem; }
+#main-content :deep(:is(a,button,input,select,textarea,[tabindex]):focus-visible) {
+  scroll-margin-block: 5rem 1.5rem;
+}
+</style>

@@ -97,7 +97,7 @@ const tagText = computed(() => badgeText.value || categoryLabel.value)
       </li>
     </ul>
 
-    <button type="button" class="tier-card__cta" :disabled="soldOut" @click="$emit('select', product)">
+    <button type="button" class="tier-card__cta" :aria-label="`${soldOut ? '暂时缺货' : '立即下单'} · ${product.name}`" :disabled="soldOut" @click="$emit('select', product)">
       {{ soldOut ? '暂时缺货' : '立即下单' }}
       <svg v-if="!soldOut" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 5l7 7-7 7" /></svg>
     </button>
@@ -176,5 +176,20 @@ const tagText = computed(() => badgeText.value || categoryLabel.value)
   .tier-card__list { margin: 15px 0 18px; font-size: 13px; gap: 5px; }
   .tier-card__desc { font-size: 13px; }
   .tier-card__rule { margin: 8px 0; }
+}
+.tier-card__desc { line-height: 1.7; }
+.tier-card__rule { border-top: 1px dashed var(--ui-line); margin-block: 18px; }
+.tier-card__price, .tier-card__a9, .tier-card__meta { font-variant-numeric: tabular-nums; }
+.tier-card__a9 { align-items: center; gap: 6px; }
+.tier-card__a9 b { padding: 3px 7px; background: var(--ui-brand-soft); color: var(--ui-link); border-radius: 5px; }
+.tier-card__tick { color: var(--ui-link); background: var(--ui-brand-soft); }
+.tier-card__cta { min-height: 46px; transition: color .16s, background .16s; }
+.tier-card:focus-within { border-color: var(--ui-link); }
+.tier-card--featured { background: linear-gradient(160deg, var(--ui-brand-soft), transparent 35%), var(--ui-surface); }
+.tier-card--featured .tier-card__star { color: white; background: var(--ui-brand); }
+.tier-card--soldout .tier-card__name { color: var(--ui-muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .tier-card__cta svg { transition: transform .18s; }
+  .tier-card__cta:hover svg { transform: translateX(3px); }
 }
 </style>

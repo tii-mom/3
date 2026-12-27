@@ -1,6 +1,9 @@
 <template>
-  <div class="relative" ref="dropdownRef">
+  <div class="relative" ref="dropdownRef" @keydown.esc="closeWithKeyboard">
     <button
+      type="button"
+      :aria-label="currentLocale?.name"
+      :aria-expanded="isOpen"
       @click="toggleDropdown"
       :disabled="switching"
       class="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
@@ -55,6 +58,13 @@ const switching = ref(false)
 
 const currentLocaleCode = computed(() => locale.value)
 const currentLocale = computed(() => availableLocales.find((l) => l.code === locale.value))
+
+function closeWithKeyboard(event: KeyboardEvent) {
+  if (!isOpen.value) return
+  event.stopPropagation()
+  isOpen.value = false
+  dropdownRef.value?.querySelector('button')?.focus()
+}
 
 function toggleDropdown() {
   isOpen.value = !isOpen.value

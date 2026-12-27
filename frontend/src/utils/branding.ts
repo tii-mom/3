@@ -9,7 +9,14 @@ export function updateFavicon(logoUrl: string): void {
     return
   }
 
-  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+  const [first, ...alternates] = document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')
+  // Embedded HTML may contain multiple copies of a stale server icon.
+  if (sanitizedLogoUrl === '/logo.svg') {
+    for (const alternate of alternates) {
+      if (alternate.getAttribute('href') !== '/favicon.ico') alternate.remove()
+    }
+  }
+  let link = first
   if (!link) {
     link = document.createElement('link')
     link.rel = 'icon'

@@ -13,6 +13,13 @@ describe('updateFavicon', () => {
     expect(link?.href).toBe('https://example.com/custom-logo.png')
   })
 
+  it('drops duplicate old embedded icons when the 3API mark is restored', () => {
+    document.head.innerHTML = '<link rel="icon" href="/legacy"><link rel="icon" href="/legacy">'
+    updateFavicon('/logo.svg')
+    expect(document.querySelectorAll('link[rel="icon"]')).toHaveLength(1)
+    expect(document.querySelector('link[rel="icon"]')?.getAttribute('href')).toBe('/logo.svg')
+  })
+
   it('ignores unsafe logo URLs', () => {
     updateFavicon('javascript:alert(1)')
 

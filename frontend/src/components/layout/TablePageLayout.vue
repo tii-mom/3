@@ -46,8 +46,9 @@ onUnmounted(() => {
 <style scoped>
 /* 桌面端：Flexbox 布局 */
 .table-page-layout {
-  @apply flex flex-col gap-6;
-  height: calc(100vh - 64px - 4rem); /* 减去 header + lg:p-8 的上下padding */
+  @apply flex flex-col gap-4;
+  min-width: 0;
+  height: max(30rem, calc(100dvh - 4.5rem - 4.25rem - env(safe-area-inset-bottom)));
 }
 
 .layout-section-fixed {
@@ -65,6 +66,10 @@ onUnmounted(() => {
 
 .table-scroll-container :deep(.table-wrapper) {
   @apply flex-1 overflow-x-auto overflow-y-auto;
+  min-width: 0;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ui-muted) 42%, transparent) transparent;
   /* 确保横向滚动条显示在最底部 */
   scrollbar-gutter: stable;
 }
@@ -104,5 +109,34 @@ onUnmounted(() => {
   @apply flex-none;
   display: table;
   min-width: 100%;
+}
+
+.table-page-layout.mobile-mode { height: auto; min-height: 0; }
+.layout-section-fixed, .layout-section-scrollable, .table-scroll-container { min-width: 0; }
+.table-page-layout:not(.mobile-mode) .layout-section-scrollable { min-height: 12rem; }
+.table-scroll-container :deep(thead) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ui-surface-muted);
+  box-shadow: 0 1px var(--ui-line);
+}
+.table-scroll-container :deep(th) {
+  text-transform: none;
+  color: var(--ui-muted);
+  font-size: .77rem;
+  font-weight: 600;
+  letter-spacing: .015em;
+}
+.table-scroll-container :deep(td) {
+  font-size: .84375rem;
+  font-variant-numeric: tabular-nums;
+  border-color: var(--ui-line);
+  color: var(--ui-ink);
+}
+.table-scroll-container :deep(tbody tr:focus-within) { background-color: var(--ui-surface-muted); }
+.table-scroll-container :deep(.table-wrapper:focus-visible) { outline: 2px solid var(--ui-link); outline-offset: -2px; }
+@media (max-width: 639px) {
+  .table-scroll-container :deep(:is(th, td)) { padding-inline: .8rem; }
 }
 </style>

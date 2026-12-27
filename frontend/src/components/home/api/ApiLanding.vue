@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useAppStore } from '@/stores/app'
 import { buildApiClientGuides, normalizeApiOrigin } from '@/content/api-docs'
 import '@/styles/api-landing.css'
@@ -11,6 +11,7 @@ import ApiClientTabs from './ApiClientTabs.vue'
 import ApiClosingCta from './ApiClosingCta.vue'
 import ApiScrollProgress from './ApiScrollProgress.vue'
 
+const clients = ref<InstanceType<typeof ApiClientTabs> | null>(null)
 const appStore = useAppStore()
 const apiOrigin = computed(() => normalizeApiOrigin(appStore.apiBaseUrl))
 const guides = computed(() => buildApiClientGuides(apiOrigin.value))
@@ -19,10 +20,10 @@ const guides = computed(() => buildApiClientGuides(apiOrigin.value))
 <template>
   <div id="api" class="api-landing">
     <ApiScrollProgress />
-    <ApiHero :api-origin="apiOrigin" :guides="guides" />
+    <ApiHero :api-origin="apiOrigin" :guides="guides" @guide="clients?.openGuide($event)" />
     <ApiAdvantageBand />
     <ApiQuickStart />
-    <ApiClientTabs :guides="guides" />
+    <ApiClientTabs ref="clients" :guides="guides" />
     <ApiClosingCta :api-origin="apiOrigin" />
   </div>
 </template>

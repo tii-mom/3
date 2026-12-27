@@ -1,6 +1,6 @@
 /* 3API API landing. Prefix every selector with api- to stay outside global app classes. */
 .api-landing {
-  --api-max: 1152px;
+  --api-max: 1200px;
   --api-border-strong: color-mix(in srgb, var(--ui-muted) 28%, var(--ui-line));
   background: var(--ui-surface);
   color: var(--ui-ink);
@@ -208,7 +208,7 @@
   display: grid;
   align-items: center;
   grid-template-columns: minmax(0, .96fr) minmax(0, 1.04fr);
-  gap: clamp(30px, 4.4vw, 62px);
+  gap: 26px clamp(26px, 4vw, 55px);
 }
 
 .api-hero__copy,
@@ -342,19 +342,6 @@
   font-size: 12px;
   font-weight: 700;
   letter-spacing: -.01em;
-}
-
-.api-code-card__mark {
-  display: grid;
-  place-items: center;
-  width: 25px;
-  height: 25px;
-  border-radius: 7px;
-  background: var(--ui-ink);
-  color: var(--ui-surface);
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 8.5px;
-  font-weight: 700;
 }
 
 .api-code-card__status {

@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-5">
     <!-- Date Range Filter -->
-    <div class="rounded-2xl border border-gray-200 bg-white p-3 sm:p-4 dark:border-dark-700 dark:bg-dark-900">
+    <div class="chart-bar">
       <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
           <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('dashboard.timeRange') }}:</span>
@@ -17,19 +17,25 @@
     </div>
 
     <!-- Charts Grid -->
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+    <div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
       <!-- Model Distribution Chart -->
-      <div class="card relative overflow-hidden p-4 sm:p-5">
+      <div class="card model-card relative min-w-0 overflow-hidden p-4 sm:p-5">
         <div v-if="loading" class="absolute inset-0 z-10 flex items-center justify-center bg-white/50 backdrop-blur-sm dark:bg-dark-800/50">
           <LoadingSpinner size="md" />
         </div>
         <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">{{ t('dashboard.modelDistribution') }}</h3>
-        <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
-          <div class="mx-auto h-40 w-40 flex-none sm:h-44 sm:w-44">
-            <Doughnut v-if="modelData" :data="modelData" :options="doughnutOptions" />
+        <div class="model-chart">
+          <div class="model-ring">
+            <template v-if="modelData">
+              <Doughnut :data="modelData" :options="doughnutOptions" :aria-label="t('dashboard.modelDistribution')" />
+              <div class="model-total">
+                <strong>{{ formatTokens(modelTokens) }}</strong>
+                <span>{{ t('dashboard.tokens') }}</span>
+              </div>
+            </template>
             <div v-else class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400">{{ t('dashboard.noDataAvailable') }}</div>
           </div>
-          <div class="max-h-48 min-w-0 flex-1 overflow-auto">
+          <div class="model-table max-h-48 min-w-0 flex-1 overflow-auto" tabindex="0" role="region" :aria-label="t('dashboard.modelDistribution')">
             <table class="w-full text-xs">
               <thead>
                 <tr class="text-gray-500 dark:text-gray-400">
@@ -41,8 +47,8 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="model in models" :key="model.model" class="border-t border-gray-100 dark:border-gray-700">
-                  <td class="max-w-[100px] truncate py-1.5 font-medium text-gray-900 dark:text-white" :title="model.model">{{ model.model }}</td>
+                <tr v-for="(model, index) in models" :key="model.model" class="border-t border-gray-100 dark:border-gray-700">
+                  <td class="max-w-[100px] truncate py-1.5 font-medium text-gray-900 dark:text-white" :title="model.model"><i class="swatch" :style="{ backgroundColor: palette[index % palette.length] }" aria-hidden="true" />{{ model.model }}</td>
                   <td class="py-1.5 text-right text-gray-600 dark:text-gray-400">{{ formatNumber(model.requests) }}</td>
                   <td class="py-1.5 text-right text-gray-600 dark:text-gray-400">{{ formatTokens(model.total_tokens) }}</td>
                   <td class="py-1.5 text-right text-green-600 dark:text-green-400">${{ formatCost(model.actual_cost) }}</td>
@@ -77,16 +83,22 @@ const props = defineProps<{ loading: boolean, startDate: string, endDate: string
 defineEmits(['update:startDate', 'update:endDate', 'update:granularity', 'dateRangeChange', 'granularityChange'])
 const { t } = useI18n()
 
-const modelData = computed(() => !props.models?.length ? null : {
+const palette = ['#f75c2c', '#20817b', '#8799d1', '#e4ad45', '#9c7eba', '#58a179', '#df7796', '#6075a8']
+const modelTokens = computed(() => props.models.reduce((sum, m) => sum + m.total_tokens, 0))
+const modelData = computed(() => !modelTokens.value ? null : {
   labels: props.models.map((m: ModelStat) => m.model),
   datasets: [{
     data: props.models.map((m: ModelStat) => m.total_tokens),
-    backgroundColor: ['#f36231', '#318783', '#7287cc', '#e2ac42', '#9882c8', '#489176', '#ED7590', '#5A70B1']
+    backgroundColor: palette,
+    borderWidth: 0,
+    spacing: 2,
+    borderRadius: 3
   }]
 })
 
 const doughnutOptions = {
   responsive: true,
+  cutout: '76%',
   maintainAspectRatio: false,
   plugins: {
     legend: { display: false },
@@ -98,3 +110,32 @@ const doughnutOptions = {
   }
 }
 </script>
+
+<style scoped>
+.chart-bar {
+  padding: .8rem 1rem;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: .85rem;
+}
+.model-card { container-type: inline-size; }
+.model-chart { display: flex; align-items: center; gap: 1.15rem; }
+.model-ring { position: relative; width: clamp(8.25rem, 27cqw, 11rem); height: clamp(8.25rem, 27cqw, 11rem); flex: none; }
+.model-total { position: absolute; inset: 0; display: grid; align-content: center; text-align: center; pointer-events: none; }
+.model-total strong { color: var(--ui-ink); font-size: 1rem; font-weight: 650; letter-spacing: -.03em; }
+.model-total span { color: var(--ui-muted); font-size: .7rem; }
+.model-table { width: 100%; }
+.model-table :is(th,td) { padding: .55rem .35rem; white-space: nowrap; }
+.model-table :is(th,td:last-child) { color: var(--ui-muted); }
+.model-table th { position: sticky; top: 0; z-index: 1; background: var(--ui-surface); font-weight: 500; }
+.model-table tr:hover td { background: var(--ui-surface-muted); }
+.model-table:focus-visible { outline: 2px solid var(--ui-link); outline-offset: -2px; }
+.swatch { display: inline-block; width: .5rem; height: .5rem; border-radius: 2px; margin-inline-end: .4rem; }
+@container (max-width: 510px) {
+  .model-chart { flex-direction: column; }
+  .model-table { flex: none; }
+}
+@media (max-width: 639px) {
+  .chart-bar :deep(.date-picker-dropdown) { max-width: calc(100vw - 4rem); }
+}
+</style>

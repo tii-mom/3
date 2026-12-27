@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores'
 import type { ApiClientGuide } from '@/content/api-docs'
 import { usePointerSpotlight } from '@/composables/usePointerSpotlight'
+import ApiGatewayModel from './ApiGatewayModel.vue'
+import ApiCopyButton from './ApiCopyButton.vue'
 import ApiCodeCard from './ApiCodeCard.vue'
 
 const props = defineProps<{
@@ -11,6 +13,8 @@ const props = defineProps<{
   guides: ApiClientGuide[]
 }>()
 
+const emit = defineEmits<{ guide: [id: string] }>()
+const showCode = ref(false)
 const auth = useAuthStore()
 const { updateSpotlight, resetSpotlight } = usePointerSpotlight()
 const controlTarget = computed(() => auth.isAuthenticated
@@ -21,27 +25,17 @@ const controlTarget = computed(() => auth.isAuthenticated
 <template>
   <section class="api-hero" @pointermove="updateSpotlight" @pointerleave="resetSpotlight">
     <div class="api-hero__ambient" aria-hidden="true">
-      <span class="api-hero__glow api-hero__glow--warm" />
-      <span class="api-hero__glow api-hero__glow--ember" />
       <span class="api-hero__spotlight" />
     </div>
     <div class="api-wrap api-hero__grid">
       <div class="api-hero__copy">
         <div class="api-hero__badges">
-          <span class="api-live-pill"><i aria-hidden="true" />API GATEWAY</span>
-          <p class="api-kicker api-hero__eyebrow">3API · AI API 接入与会员服务</p>
+          <span class="api-hero__edition">API GATEWAY</span>
+          <p class="api-kicker api-hero__eyebrow">AI 接入与会员服务</p>
         </div>
-        <h1>
-          一个 Key，<br />接入主流
-          <span class="api-hero__accent">
-            AI 模型
-            <svg class="api-hero__scribble" viewBox="0 0 280 24" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-              <path pathLength="1" d="M5 15 C 62 5, 125 6, 196 12 C 225 15, 250 12, 275 7" />
-            </svg>
-          </span>
-        </h1>
+        <h1>一个 Key，<br />接入主流 <span class="api-hero__accent">AI 模型</span></h1>
         <p class="api-hero__desc">
-          统一 API 入口，按量使用；ChatGPT / Claude 会员代充、成品号与 API 服务，也能在 3API 一站完成。
+          通过统一的 API 调用模型，按量计费。需要 ChatGPT 或 Claude 会员？<a href="#shop">浏览会员套餐</a>
         </p>
         <div class="api-hero__actions">
           <RouterLink class="api-btn api-btn--primary" :to="controlTarget">
@@ -54,30 +48,41 @@ const controlTarget = computed(() => auth.isAuthenticated
           </RouterLink>
         </div>
 
-        <div class="api-apps">
-          <p class="api-apps__label">常用客户端与 SDK</p>
-          <ul class="api-apps__grid" aria-label="可接入的常用客户端与 SDK">
-            <li
-              v-for="(guide, index) in props.guides"
-              :key="guide.id"
-              class="api-app"
-              :style="{ '--api-delay': `${360 + index * 45}ms` }"
-            >
-              <span class="api-app__mark" aria-hidden="true">{{ guide.monogram }}</span>
-              <span>{{ guide.name }}</span>
-            </li>
-          </ul>
+        <div class="api-origin">
+          <span>Base URL</span>
+          <code>{{ apiOrigin }}</code>
+          <ApiCopyButton :text="apiOrigin" label="复制 Base URL" hide-label />
         </div>
       </div>
-
       <div class="api-hero__demo">
-        <div class="api-hero__demo-tag api-hero__demo-tag--top" aria-hidden="true">
-          <span>UNIFIED API</span><b>01</b>
+        <div class="api-demo-select" role="group" aria-label="选择展示内容">
+          <button type="button" :aria-pressed="!showCode" @click="showCode = false">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m2 6 8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/></svg>
+            网关示意
+          </button>
+          <button type="button" :aria-pressed="showCode" @click="showCode = true">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5-4 5 4 5m10-10 4 5-4 5M12 3 8 17"/></svg>
+            调用示例
+          </button>
         </div>
-        <div class="api-hero__demo-tag api-hero__demo-tag--bottom" aria-hidden="true">
-          <span>BASE URL</span><code>{{ apiOrigin }}</code>
-        </div>
-        <ApiCodeCard :api-origin="apiOrigin" />
+        <ApiGatewayModel v-if="!showCode" />
+        <ApiCodeCard v-else :api-origin="apiOrigin" />
+      </div>
+      <div class="api-apps">
+        <p class="api-apps__label">选择客户端，查看接入步骤</p>
+        <ul class="api-apps__grid" aria-label="常用客户端与 SDK">
+          <li
+            v-for="(guide, index) in props.guides"
+            :key="guide.id"
+            class="api-app"
+            :style="{ '--api-delay': `${360 + index * 45}ms` }"
+          >
+            <button type="button" :aria-label="`查看 ${guide.name} 接入步骤`" @click="emit('guide', guide.id)">
+              <span class="api-app__mark" aria-hidden="true">{{ guide.monogram }}</span>
+              <span>{{ guide.name }}</span>
+            </button>
+          </li>
+        </ul>
       </div>
     </div>
   </section>

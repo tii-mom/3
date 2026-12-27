@@ -1,45 +1,7 @@
 <template>
-  <div
-    class="relative flex min-h-screen items-center justify-center overflow-hidden bg-gray-50 px-4 dark:bg-dark-950"
-  >
-    <!-- Background Decoration -->
-    <div class="pointer-events-none absolute inset-0 overflow-hidden">
-      <div
-        class="absolute -right-40 -top-40 h-80 w-80 rounded-full bg-primary-400/10 blur-3xl"
-      ></div>
-      <div
-        class="absolute -bottom-40 -left-40 h-80 w-80 rounded-full bg-primary-500/10 blur-3xl"
-      ></div>
-    </div>
-
+  <div class="missing-page">
     <div class="relative z-10 w-full max-w-md text-center">
-      <!-- 404 Display -->
-      <div class="mb-8">
-        <div class="relative inline-block">
-          <span class="text-[12rem] font-bold leading-none text-gray-100 dark:text-dark-800"
-            >404</span
-          >
-          <div class="absolute inset-0 flex items-center justify-center">
-            <div
-              class="flex h-24 w-24 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-500 to-primary-600 shadow-lg shadow-primary-500/30"
-            >
-              <svg
-                class="h-12 w-12 text-white"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                stroke-width="1.5"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
-                />
-              </svg>
-            </div>
-          </div>
-        </div>
-      </div>
+      <div class="missing-signal" aria-hidden="true">4<img src="/logo.svg" alt="" />4</div>
 
       <!-- Text Content -->
       <div class="mb-8">
@@ -47,7 +9,7 @@
           {{ t('errors.pageNotFound') }}
         </h1>
         <p class="text-gray-500 dark:text-dark-400">
-          你访问的页面不存在或已被移动。请检查网址，或从下方返回套餐页继续。
+          {{ t('common.missingCopy') }}
         </p>
       </div>
 
@@ -55,22 +17,22 @@
       <div class="flex flex-col justify-center gap-3 sm:flex-row">
         <button @click="goBack" class="btn btn-secondary">
           <Icon name="arrowLeft" size="md" class="mr-2" />
-          返回上一页
+          {{ t('common.missingBack') }}
         </button>
         <router-link to="/" class="btn btn-primary">
           <Icon name="home" size="md" class="mr-2" />
-          返回首页选套餐
+          {{ t('common.missingHome') }}
         </router-link>
       </div>
 
       <!-- Help Link -->
       <p class="mt-8 text-sm text-gray-400 dark:text-dark-500">
-        需要帮助？
+        {{ t('common.missingHelp') }}
         <RouterLink
           to="/#faq"
           class="text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
         >
-          查看常见问题
+          {{ t('common.missingFAQ') }}
         </RouterLink>
       </p>
     </div>
@@ -89,3 +51,17 @@ function goBack(): void {
   router.back()
 }
 </script>
+
+<style scoped>
+.missing-page {
+  min-height: 100dvh; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(circle, var(--ui-line) .85px, transparent 1px) center / 19px 19px, var(--ui-paper);
+}
+.missing-signal {
+  display: flex; align-items: center; justify-content: center; gap: .045em;
+  margin-bottom: 24px; font-size: clamp(88px, 24vw, 148px); font-weight: 750; line-height: 1;
+  color: var(--ui-ink); font-variant-numeric: tabular-nums;
+}
+.missing-signal img { width: .64em; }
+.missing-page p { color: var(--ui-muted); }
+</style>

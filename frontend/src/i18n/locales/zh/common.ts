@@ -1,5 +1,12 @@
 export default {
   common: {
+    orderNotice: '订单确认中请勿重复付款。',
+    subscriptionHint: '订阅后，可在这里查看套餐额度、到期时间和使用情况。',
+    missingCopy: '这个地址没有对应的页面。请检查链接或返回首页。',
+    missingBack: '返回上一页',
+    missingHome: '返回首页',
+    missingHelp: '需要帮助？',
+    missingFAQ: '查看常见问题',
     loading: '加载中...',
     submitting: '提交中...',
     justNow: '刚刚',
@@ -284,6 +291,8 @@ export default {
 
   // Auth
   auth: {
+    gatewayTitle: '一个入口，连接多种模型',
+    gatewayCopy: '从调试到上线，集中管理密钥、用量和账单。',
     welcomeBack: '欢迎回来',
     signInToAccount: '登录您的账户以继续',
     signIn: '登录',

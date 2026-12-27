@@ -9,7 +9,8 @@ permissions:
 
 jobs:
   shell:
-    runs-on: macos-15
+    # The Apple container CLI and HTTP client are fixtures. Only macOS shell utilities run here.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v6
       - name: Check deployment scripts
@@ -165,14 +166,16 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          # This drill exercises the first 218 -> 221 transition. The PR base now
+          # includes the new migrations, so keep the last pre-219 build as the fixture.
+          ref: e5d32157fb7760697fbfd469d396bd17793641d6
           path: .a9-baseline
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - name: Build the PR base and candidate for a private network namespace
+      - name: Build the pre-219 baseline and candidate for a private network namespace
         env:
           CGO_ENABLED: "0"
         run: |

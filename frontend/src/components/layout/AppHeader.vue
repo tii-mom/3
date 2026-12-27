@@ -4,6 +4,8 @@
       <!-- Left: Mobile Menu Toggle + Page Title -->
       <div class="flex min-w-0 items-center gap-3">
         <button
+          id="sidebar-trigger"
+          type="button"
           @click="toggleMobileSidebar"
           class="btn btn-ghost btn-icon h-10 w-10 p-0 lg:hidden"
           aria-label="Toggle Menu"
@@ -13,18 +15,18 @@
           <Icon name="menu" size="md" />
         </button>
 
-        <div class="hidden min-w-0 lg:block">
+        <div class="page-caption min-w-0">
           <h1 class="truncate text-base font-semibold text-gray-900 dark:text-white">
             {{ pageTitle }}
           </h1>
-          <p v-if="pageDescription" class="text-xs text-gray-500 dark:text-dark-400">
+          <p v-if="pageDescription" class="hidden truncate text-xs text-gray-500 dark:text-dark-400 lg:block">
             {{ pageDescription }}
           </p>
         </div>
       </div>
 
       <!-- Right: Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
-      <div class="flex min-w-0 flex-shrink-0 items-center gap-1.5 sm:gap-2">
+      <div class="account-toolbar flex min-w-0 flex-shrink-0 items-center gap-1.5 sm:gap-2">
         <!-- Announcement Bell -->
         <AnnouncementBell v-if="user" />
 
@@ -32,6 +34,7 @@
         <a
           v-if="docUrl"
           :href="docUrl"
+          :aria-label="t('nav.docs')"
           target="_blank"
           rel="noopener noreferrer"
           class="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
@@ -49,7 +52,10 @@
         <!-- Balance Display -->
         <div
           v-if="user"
-          class="group relative hidden min-h-10 items-center gap-2 rounded-lg border border-primary-200/70 bg-primary-50/70 px-3 dark:border-primary-800/60 dark:bg-primary-900/15 sm:flex"
+          tabindex="0"
+          role="group"
+          :aria-label="balanceAvailableText"
+          class="balance-panel group relative hidden min-h-10 items-center gap-2 rounded-lg border border-primary-200/70 bg-primary-50/70 px-3 dark:border-primary-800/60 dark:bg-primary-900/15 sm:flex"
         >
           <svg
             class="h-4 w-4 text-primary-600 dark:text-primary-400"
@@ -74,7 +80,7 @@
             {{ balanceFrozenLabel }}
           </span>
           <div
-            class="pointer-events-none absolute right-0 top-full mt-2 hidden w-56 rounded-lg border border-gray-200 bg-white p-3 text-xs shadow-card-hover group-hover:block dark:border-dark-700 dark:bg-dark-800"
+            class="pointer-events-none absolute right-0 top-full mt-2 hidden w-56 rounded-lg border border-gray-200 bg-white p-3 text-xs shadow-card-hover group-hover:block group-focus-visible:block dark:border-dark-700 dark:bg-dark-800"
           >
             <div class="flex items-center justify-between">
               <span class="text-gray-500 dark:text-dark-400">{{ balanceAvailableText }}</span>
@@ -94,8 +100,12 @@
         </div>
 
         <!-- User Dropdown -->
-        <div v-if="user" class="relative" ref="dropdownRef">
+        <div v-if="user" class="relative" ref="dropdownRef" @keydown.esc.stop="dismissMenu">
           <button
+            ref="menuButton"
+            type="button"
+            :aria-expanded="dropdownOpen"
+            aria-controls="account-menu"
             @click="toggleDropdown"
             class="flex min-h-10 items-center gap-2 rounded-lg p-1 transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40 dark:hover:bg-dark-800"
             aria-label="User Menu"
@@ -109,7 +119,7 @@
               >
               <span v-else>{{ userInitials }}</span>
             </div>
-            <div class="hidden text-left md:block">
+            <div class="account-name hidden text-left xl:block">
               <div class="text-sm font-medium text-gray-900 dark:text-white">
                 {{ displayName }}
               </div>
@@ -117,12 +127,12 @@
                 {{ user.role }}
               </div>
             </div>
-            <Icon name="chevronDown" size="sm" class="hidden text-gray-400 md:block" />
+            <Icon name="chevronDown" size="sm" class="hidden text-gray-400 xl:block" />
           </button>
 
           <!-- Dropdown Menu -->
           <transition name="dropdown">
-            <div v-if="dropdownOpen" class="dropdown right-0 mt-2 w-56">
+            <div v-if="dropdownOpen" id="account-menu" class="dropdown right-0 mt-2 w-64">
               <!-- User Info -->
               <div class="border-b border-gray-100 px-4 py-3 dark:border-dark-700">
                 <div class="text-sm font-medium text-gray-900 dark:text-white">
@@ -264,6 +274,7 @@ const onboardingStore = useOnboardingStore()
 const user = computed(() => authStore.user)
 const mobileOpen = computed(() => appStore.mobileOpen)
 const dropdownOpen = ref(false)
+const menuButton = ref<HTMLButtonElement | null>(null)
 const dropdownRef = ref<HTMLElement | null>(null)
 const contactInfo = computed(() => appStore.contactInfo)
 const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
@@ -332,6 +343,12 @@ function toggleDropdown() {
   dropdownOpen.value = !dropdownOpen.value
 }
 
+function dismissMenu() {
+  if (!dropdownOpen.value) return
+  closeDropdown()
+  menuButton.value?.focus()
+}
+
 function closeDropdown() {
   dropdownOpen.value = false
 }
@@ -382,5 +399,63 @@ onBeforeUnmount(() => {
 .dropdown-leave-to {
   opacity: 0;
   transform: scale(0.95) translateY(-4px);
+}
+
+.app-header-redesign .page-caption h1 {
+  font-size: clamp(1rem, 1.3vw, 1.16rem);
+  font-weight: 650;
+  line-height: 1.35;
+}
+.page-caption p { margin-top: .15rem; color: var(--ui-muted); }
+.app-header-redesign .balance-panel {
+  background: var(--ui-surface-muted);
+  border-color: var(--ui-line);
+  min-height: 2.15rem;
+  color: var(--ui-ink);
+  max-width: 23vw;
+  cursor: help;
+}
+.balance-panel > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.balance-panel > span:first-of-type { color: var(--ui-ink); letter-spacing: -.025em; }
+.balance-panel > svg { flex: none; color: var(--ui-link); }
+.account-toolbar :deep(.bg-purple-50) {
+  background: var(--ui-surface-muted);
+  border: 1px solid var(--ui-line);
+  border-radius: .5rem;
+}
+.account-toolbar :deep(.bg-purple-50 :is(svg,span)) { color: var(--ui-ink); }
+.account-name { max-width: clamp(6rem, 9vw, 10rem); }
+.account-name > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#account-menu {
+  overflow-wrap: anywhere;
+  max-width: calc(100vw - 1.5rem);
+  max-height: calc(100dvh - 6rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform-origin: top right;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  box-shadow: 0 15px 36px #1515121c, 0 3px 9px #1515120c;
+}
+.app-header-redesign :is(button,a,[tabindex]):focus-visible {
+  outline: 2px solid var(--ui-link);
+  outline-offset: 2px;
+}
+@media (max-width: 767px) {
+  .app-header-redesign > div { gap: .3rem; }
+  .account-toolbar { gap: .12rem; }
+  .account-toolbar > a, .account-toolbar :deep(.bg-purple-50) { padding-inline: .45rem; }
+  .account-toolbar :deep(.bg-purple-50 > svg) { display: none; }
+  .account-toolbar :deep(.bg-purple-50 + div) { position: fixed; top: calc(100% - .25rem); right: .75rem; max-width: calc(100vw - 1.5rem); }
+  #sidebar-trigger { flex: none; }
+}
+@media (max-width: 479px) {
+  .app-header-redesign > div > div:first-child { gap: .25rem; }
+  .app-header-redesign .page-caption h1 { font-size: .875rem; }
+  .account-toolbar :deep(.bg-purple-50) { padding-inline: .25rem; }
+}
+@media (max-width: 389px) {
+  .app-header-redesign .page-caption h1 { white-space: normal; max-height: 2.5em; line-height: 1.25; overflow-wrap: anywhere; }
 }
 </style>

@@ -12,7 +12,7 @@
 
       <template v-else-if="stats">
         <!-- Row 1: Core Stats -->
-        <section class="dashboard-metrics">
+        <section class="dashboard-metrics operations-overview">
           <!-- Total API Keys -->
           <article class="bg-white p-4 dark:bg-dark-900">
             <div class="flex items-center gap-3">
@@ -59,7 +59,12 @@
           </article>
 
           <!-- Today Requests -->
-          <article class="bg-white p-4 dark:bg-dark-900">
+          <article class="request-lead relative isolate overflow-hidden">
+            <svg viewBox="0 0 240 120" class="request-etching" fill="none" aria-hidden="true">
+              <path v-for="i in 25" :key="i"
+                :d="`M60 ${164-i*2.35} C145 ${-35+i*5},165 ${236-i*5},260 ${45-i*3.2}`"
+                stroke="#ff865d" stroke-width=".7" />
+            </svg>
             <div class="flex items-center gap-3">
               <div class="border border-gray-200 bg-gray-50 p-2 text-primary-600 dark:border-dark-700 dark:bg-dark-800 dark:text-primary-400">
                 <Icon name="chart" size="md" :stroke-width="2" />
@@ -223,8 +228,8 @@
         <!-- Charts Section -->
         <div class="space-y-4">
           <!-- Date Range Filter -->
-          <div class="py-1">
-            <div class="flex flex-wrap items-center gap-4">
+          <div class="control-row">
+            <div class="flex flex-wrap items-center gap-3">
               <div class="flex items-center gap-2">
                 <span class="text-sm font-medium text-gray-700 dark:text-gray-300"
                   >{{ t('admin.dashboard.timeRange') }}:</span
@@ -235,7 +240,8 @@
                   @change="onDateRangeChange"
                 />
               </div>
-              <button @click="loadDashboardStats" :disabled="chartsLoading" class="btn btn-secondary">
+              <button @click="loadDashboardStats" :disabled="chartsLoading" class="btn btn-secondary btn-sm">
+                <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': chartsLoading }" />
                 {{ t('common.refresh') }}
               </button>
               <div class="ml-auto flex items-center gap-2">
@@ -376,6 +382,13 @@
           </div>
         </div>
       </template>
+      <div v-else class="card flex flex-wrap items-center justify-between gap-3 p-5" role="alert">
+        <p>{{ t('admin.dashboard.failedToLoad') }}</p>
+        <button type="button" class="btn btn-secondary btn-sm" @click="loadDashboardStats">
+          <Icon name="refresh" size="sm" />
+          {{ t('common.refresh') }}
+        </button>
+      </div>
     </div>
   </AppLayout>
 </template>
@@ -383,6 +396,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useMutationObserver } from '@vueuse/core'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 
@@ -477,9 +491,10 @@ const granularityOptions = computed(() => [
 ])
 
 // Dark mode detection
-const isDarkMode = computed(() => {
-  return document.documentElement.classList.contains('dark')
-})
+const isDarkMode = ref(document.documentElement.classList.contains('dark'))
+useMutationObserver(document.documentElement, () => {
+  isDarkMode.value = document.documentElement.classList.contains('dark')
+}, { attributes: true, attributeFilter: ['class'] })
 
 // Chart colors
 const chartColors = computed(() => ({
@@ -799,4 +814,75 @@ onMounted(() => {
   grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
 }
 
+.admin-dashboard .operations-overview {
+  gap: .85rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.operations-overview article {
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  box-shadow: var(--ui-shadow);
+}
+.operations-overview article > .flex { position: relative; min-height: 6rem; }
+.operations-overview article > .flex > .p-2 { position: absolute; right: 0; top: 0; }
+.operations-overview article > .flex > div:last-child { display: flex; flex-direction: column; gap: .2rem; width: 100%; }
+.operations-overview article p:first-child { padding-right: 1.6rem; color: var(--ui-muted); }
+.operations-overview article p.text-xl { font-weight: 630; margin-top: auto; font-size: clamp(1.55rem,2vw,2rem); }
+.operations-overview .request-lead {
+  order: -1;
+  color: white;
+  background: linear-gradient(120deg,#161617,#262628 80%,#3e241c);
+  border-color: #272729;
+}
+.operations-overview .request-lead p.text-xs { color: #d5d5da; }
+.operations-overview .request-lead p.text-xl { color: #fff; }
+.operations-overview .request-lead .p-2 svg { color: #ff7040; }
+.request-etching {
+  position: absolute;
+  z-index: -1;
+  opacity: .7;
+  right: -1.3rem;
+  bottom: -.75rem;
+  width: min(100%, 20rem);
+  mask-image: linear-gradient(90deg, transparent 35%, #000 100%);
+}
+.control-row {
+  padding: .75rem 1rem;
+  border: 1px solid var(--ui-line);
+  border-radius: .85rem;
+  background: var(--ui-surface);
+}
+.quick-actions button {
+  min-height: 4.65rem;
+  border-color: var(--ui-line);
+  background: var(--ui-surface-muted);
+}
+.quick-actions button:hover, .quick-actions button:focus-visible {
+  background: var(--ui-brand-soft);
+  border-color: color-mix(in srgb,var(--ui-brand),transparent 55%);
+}
+@media (min-width: 900px) {
+  .admin-dashboard .dashboard-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@media (max-width: 639px) {
+  .admin-dashboard .operations-overview { gap: .55rem; }
+  .admin-dashboard .operations-overview article { padding: .9rem; border-radius: .75rem; }
+  .control-row > div > div:first-child { flex: 1 0 100%; flex-wrap: wrap; }
+  .control-row :deep(.date-picker-dropdown) { max-width: calc(100vw - 4rem); }
+}
+.operations-overview article > .flex > div:nth-child(2) { align-self: stretch; }
+.operations-overview article > .flex > div:nth-child(2) p.text-xl { margin-top: auto; margin-bottom: 0; }
+.admin-dashboard :deep(.card .h-44.w-44) {
+  width: clamp(7.25rem, 9vw, 10rem);
+  height: clamp(7.25rem, 9vw, 10rem);
+  margin-inline: auto;
+}
+.admin-dashboard :deep(.card .gap-x-6.gap-y-4) { column-gap: 1rem; }
+@media (max-width: 639px) {
+  .operations-overview article > .flex > div:nth-child(2) { flex: 1; }
+}
 </style>

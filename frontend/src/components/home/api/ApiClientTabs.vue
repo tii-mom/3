@@ -30,6 +30,17 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
   nextTick(() => document.getElementById(`api-client-tab-${selectedGuide.id}`)?.focus())
 }
 
+function openGuide(id: string) {
+  if (!props.guides.some((guide) => guide.id === id)) return
+  activeId.value = id
+  void nextTick(() => {
+    const tab = document.getElementById(`api-client-tab-${id}`)
+    tab?.focus({ preventScroll: true })
+    tab?.scrollIntoView({ block: 'center', inline: 'nearest' })
+  })
+}
+defineExpose({ openGuide })
+
 function stepGuide(delta: number) {
   if (!props.guides.length) return
   const next = (activeIndex.value + delta + props.guides.length) % props.guides.length

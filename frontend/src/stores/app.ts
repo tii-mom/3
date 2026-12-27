@@ -15,7 +15,7 @@ import {
 import { getPublicSettings as fetchPublicSettingsAPI } from '@/api/auth'
 import { apiClient } from '@/api/client'
 import { getAPIBaseURL, resolveApiClientBaseURL } from '@/api/url'
-import { normalizeSiteName, normalizeSiteSubtitle, PRODUCT_NAME } from '@/constants/brand'
+import { isProductSite, normalizeSiteName, normalizeSiteSubtitle, PRODUCT_NAME } from '@/constants/brand'
 
 export const useAppStore = defineStore('app', () => {
   // ==================== State ====================
@@ -331,9 +331,13 @@ export const useAppStore = defineStore('app', () => {
    * Apply settings to store state (internal helper to avoid code duplication)
    */
   function applySettings(config: PublicSettings): void {
+    const name = normalizeSiteName(config.site_name)
     const normalizedConfig: PublicSettings = {
       ...config,
-      site_name: normalizeSiteName(config.site_name),
+      site_name: name,
+      // The settings endpoint can still return the retired 3API icon.
+      // Normalize both bootstrap and refreshed settings before any consumer uses them.
+      site_logo: isProductSite(name) ? '/logo.svg' : config.site_logo,
       site_subtitle: normalizeSiteSubtitle(config.site_subtitle),
     }
     if (typeof window !== 'undefined') {
@@ -436,7 +440,7 @@ export const useAppStore = defineStore('app', () => {
     const request = apiRequest
       .then((data) => {
         applySettings(data)
-        return data
+        return cachedPublicSettings.value
       })
       .catch((error) => {
         console.error('Failed to fetch public settings:', error)
