@@ -24,8 +24,42 @@ type TotpCache struct {
 	rdb *redis.Client
 }
 
+// This guard is for a single Redis primary with no eviction. A missing epoch
+// means replay history may have vanished. Refuse proofs and new sessions for
+// longer than the 3 accepted 30s steps, using the same clock for all replicas.
+// Never release a session belonging to an earlier epoch.
+const totpEpochKey = "totp:replay-epoch:v1"
+const totpGuard = `
+local now = tonumber(redis.call("TIME")[1])
+local epoch = redis.call("GET", KEYS[1])
+if not epoch then
+  redis.call("SET", KEYS[1], tostring(now))
+  return redis.error_reply("TOTP replay history unavailable")
+end
+if not string.match(epoch, "^%d+$") or tonumber(epoch) < 1 or now - tonumber(epoch) < 121 then
+  return redis.error_reply("TOTP replay history unavailable")
+end
+local prefix = epoch .. ":"
+local function current(key)
+  local data = redis.call("GET", key)
+  if not data or string.sub(data,1,#prefix) ~= prefix then return false end
+  return string.sub(data,#prefix+1)
+end
+`
+
+var warmTotpGuard = redis.NewScript(totpGuard + "return 1")
+var readTotpLogin = redis.NewScript(totpGuard + "return current(KEYS[2])")
+var writeTotpLogin = redis.NewScript(totpGuard + `
+return redis.call("SET", KEYS[2], prefix .. ARGV[1], "PX", ARGV[2])
+`)
+
 // NewTotpCache creates a new TOTP cache
 func NewTotpCache(rdb *redis.Client) service.TotpCache {
+	// Start the waiting period before serving traffic. Every protected
+	// operation checks again atomically, including if Redis was down at boot.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = warmTotpGuard.Run(ctx, rdb, []string{totpEpochKey}).Err()
 	return &TotpCache{rdb: rdb}
 }
 
@@ -72,7 +106,7 @@ func (c *TotpCache) DeleteSetupSession(ctx context.Context, userID int64) error 
 // GetLoginSession retrieves a TOTP login session
 func (c *TotpCache) GetLoginSession(ctx context.Context, tempToken string) (*service.TotpLoginSession, error) {
 	key := totpLoginKeyPrefix + tempToken
-	data, err := c.rdb.Get(ctx, key).Bytes()
+	data, err := readTotpLogin.Run(ctx, c.rdb, []string{totpEpochKey, key}).Text()
 	if err != nil {
 		if err == redis.Nil {
 			return nil, nil
@@ -81,7 +115,7 @@ func (c *TotpCache) GetLoginSession(ctx context.Context, tempToken string) (*ser
 	}
 
 	var session service.TotpLoginSession
-	if err := json.Unmarshal(data, &session); err != nil {
+	if err := json.Unmarshal([]byte(data), &session); err != nil {
 		return nil, fmt.Errorf("unmarshal login session: %w", err)
 	}
 
@@ -96,7 +130,7 @@ func (c *TotpCache) SetLoginSession(ctx context.Context, tempToken string, sessi
 		return fmt.Errorf("marshal login session: %w", err)
 	}
 
-	if err := c.rdb.Set(ctx, key, data, ttl).Err(); err != nil {
+	if err := writeTotpLogin.Run(ctx, c.rdb, []string{totpEpochKey, key}, data, ttl.Milliseconds()).Err(); err != nil {
 		return fmt.Errorf("set login session: %w", err)
 	}
 
@@ -107,6 +141,27 @@ func (c *TotpCache) SetLoginSession(ctx context.Context, tempToken string, sessi
 func (c *TotpCache) DeleteLoginSession(ctx context.Context, tempToken string) error {
 	key := totpLoginKeyPrefix + tempToken
 	return c.rdb.Del(ctx, key).Err()
+}
+
+// Atomically reject both code replay across sessions and competing valid
+// codes for one login. The marker outlives all three allowed 30s TOTP slots.
+var consumeVerification = redis.NewScript(totpGuard + `
+if #KEYS == 3 and not current(KEYS[3]) then return 0 end
+if not redis.call("SET", KEYS[2], "1", "NX", "EX", 120) then return 0 end
+if #KEYS == 3 then redis.call("DEL", KEYS[3]) end
+return 1
+`)
+
+func (c *TotpCache) ConsumeVerification(ctx context.Context, userID int64, proofID, tempToken string) (bool, error) {
+	keys := []string{totpEpochKey, fmt.Sprintf("totp:used:%d:%s", userID, proofID)}
+	if tempToken != "" {
+		keys = append(keys, totpLoginKeyPrefix+tempToken)
+	}
+	result, err := consumeVerification.Run(ctx, c.rdb, keys).Int()
+	if err != nil {
+		return false, fmt.Errorf("consume TOTP verification: %w", err)
+	}
+	return result == 1, nil
 }
 
 // IncrementVerifyAttempts increments the verify attempt counter

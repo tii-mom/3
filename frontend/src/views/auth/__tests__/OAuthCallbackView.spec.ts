@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import OAuthCallbackView from '@/views/auth/OAuthCallbackView.vue'
 
@@ -9,6 +9,7 @@ const {
   showErrorMock,
   showSuccessMock,
   setTokenMock,
+  login2FAMock,
   copyToClipboardMock,
   exchangePendingOAuthCompletionMock,
   apiPostMock,
@@ -27,6 +28,7 @@ const {
   showErrorMock: vi.fn(),
   showSuccessMock: vi.fn(),
   setTokenMock: vi.fn(),
+  login2FAMock: vi.fn(),
   copyToClipboardMock: vi.fn(),
   exchangePendingOAuthCompletionMock: vi.fn(),
   apiPostMock: vi.fn(),
@@ -47,6 +49,7 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('@/stores', () => ({
   useAuthStore: () => ({
+    login2FA: login2FAMock,
     setToken: (...args: any[]) => setTokenMock(...args),
   }),
   useAppStore: () => ({
@@ -92,10 +95,61 @@ describe('OAuthCallbackView', () => {
     showErrorMock.mockReset()
     showSuccessMock.mockReset()
     setTokenMock.mockReset()
+    login2FAMock.mockReset()
     copyToClipboardMock.mockReset()
     exchangePendingOAuthCompletionMock.mockReset()
     apiPostMock.mockReset()
     window.sessionStorage.clear()
+  })
+
+  it.each(['github', 'google'])('waits for a valid second factor after %s login', async provider => {
+    routeState.path = '/auth/oauth/callback'
+    exchangePendingOAuthCompletionMock.mockResolvedValue({
+      provider, requires_2fa: true, temp_token: 'pending-only', user_email_masked: 's***@example.invalid',
+      redirect: '/orders',
+    })
+    login2FAMock.mockRejectedValueOnce(new Error('synthetic failure')).mockResolvedValueOnce({})
+    const wrapper = mount(OAuthCallbackView)
+    await flushPromises()
+    expect(wrapper.text()).toContain('s***@example.invalid')
+    const input = wrapper.get('input[autocomplete="one-time-code"]')
+    expect(setTokenMock).not.toHaveBeenCalled()
+    expect(showSuccessMock).not.toHaveBeenCalled()
+    expect(routerReplaceMock).not.toHaveBeenCalled()
+    await input.setValue('123456')
+    await flushPromises()
+    expect(login2FAMock).toHaveBeenCalledWith('pending-only', '123456')
+    expect(showErrorMock).toHaveBeenCalledWith('synthetic failure')
+    expect(routerReplaceMock).not.toHaveBeenCalled()
+    await input.setValue('234567')
+    await flushPromises()
+    expect(login2FAMock).toHaveBeenCalledTimes(2)
+    expect(showSuccessMock).toHaveBeenCalledTimes(1)
+    expect(routerReplaceMock).toHaveBeenCalledWith('/orders')
+    wrapper.unmount()
+  })
+
+  it('can cancel a challenge without adopting a session', async () => {
+    routeState.path = '/auth/oauth/callback'
+    exchangePendingOAuthCompletionMock.mockResolvedValue({ requires_2fa: true, temp_token: 'local' })
+    const wrapper = mount(OAuthCallbackView)
+    await flushPromises()
+    await wrapper.get('button').trigger('click')
+    expect(routerReplaceMock).toHaveBeenCalledWith('/login')
+    expect(setTokenMock).not.toHaveBeenCalled()
+    expect(login2FAMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('rejects a missing second factor token even on a conflicting login result', async () => {
+    routeState.path = '/auth/oauth/callback'
+    exchangePendingOAuthCompletionMock.mockResolvedValue({ requires_2fa: true, access_token: 'conflict' })
+    const wrapper = mount(OAuthCallbackView)
+    await flushPromises()
+    expect(wrapper.text()).toContain('auth.oauth.invalidCallbackTitle')
+    expect(setTokenMock).not.toHaveBeenCalled()
+    expect(routerReplaceMock).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('renders localized callback copy actions', () => {

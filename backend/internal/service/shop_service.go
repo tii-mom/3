@@ -550,6 +550,18 @@ func (s *ShopService) createPendingShopOrder(ctx context.Context, userID, produc
 		return 0, "", 0, 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	id, no, price, applied, err := createPendingShopOrderTx(ctx, tx, userID, productID, useWallet)
+	if err != nil {
+		return 0, "", 0, 0, err
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, "", 0, 0, err
+	}
+	return id, no, price, applied, nil
+}
+
+func createPendingShopOrderTx(ctx context.Context, tx *sql.Tx, userID, productID int64, useWallet bool) (int64, string, int64, int64, error) {
+	var err error
 	var name, desc, imageURL, productType, grantRaw, status string
 	var priceMinor, originalMinor int64
 	var commissionBPS int
@@ -600,9 +612,6 @@ RETURNING id`, userID, productID, name, desc, imageURL, productType, priceMinor,
 				return 0, "", 0, 0, err
 			}
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, "", 0, 0, err
 	}
 	return shopOrderID, orderNo, priceMinor - appliedMinor, appliedMinor, nil
 }
@@ -745,7 +754,7 @@ func (s *ShopService) WalletBalance(ctx context.Context, userID int64) (*ShopWal
 func (s *ShopService) ValidatePendingOrderForPayment(ctx context.Context, shopOrderID, userID int64) (float64, error) {
 	var priceMinor, payableMinor int64
 	var status string
-	err := s.db.QueryRowContext(ctx, `SELECT snapshot_price_cny_minor, payable_cny_minor, status FROM shop_orders WHERE tenant_id = 1 AND id = $1 AND user_id = $2`, shopOrderID, userID).Scan(&priceMinor, &payableMinor, &status)
+	err := s.db.QueryRowContext(ctx, `SELECT snapshot_price_cny_minor, payable_cny_minor, status FROM shop_orders WHERE tenant_id = 1 AND id = $1 AND user_id = $2 AND NOT EXISTS (SELECT 1 FROM a9_payments a WHERE a.shop_order_id=shop_orders.id)`, shopOrderID, userID).Scan(&priceMinor, &payableMinor, &status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, infraerrors.NotFound("SHOP_ORDER_NOT_FOUND", "shop order not found")
 	}
@@ -766,7 +775,7 @@ func (s *ShopService) ValidatePendingOrderForPayment(ctx context.Context, shopOr
 }
 
 func (s *ShopService) AttachPaymentOrder(ctx context.Context, shopOrderID, userID, paymentOrderID int64) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE shop_orders SET payment_order_id = $3, updated_at = NOW() WHERE tenant_id = 1 AND id = $1 AND user_id = $2 AND status = 'pending' AND payment_order_id IS NULL`, shopOrderID, userID, paymentOrderID)
+	result, err := s.db.ExecContext(ctx, `UPDATE shop_orders SET payment_order_id = $3, updated_at = NOW() WHERE tenant_id = 1 AND id = $1 AND user_id = $2 AND status = 'pending' AND payment_order_id IS NULL AND NOT EXISTS (SELECT 1 FROM a9_payments a WHERE a.shop_order_id=shop_orders.id)`, shopOrderID, userID, paymentOrderID)
 	if err != nil {
 		return err
 	}
@@ -855,7 +864,7 @@ WHERE id = $1`, orderID, note, now); err != nil {
 		return err
 	}
 	if paymentOrderID.Valid {
-		if _, err := tx.ExecContext(ctx, `UPDATE payment_orders SET status = $2, completed_at = COALESCE(completed_at, NOW()), updated_at = NOW() WHERE id = $1`, paymentOrderID.Int64, OrderStatusCompleted); err != nil {
+		if err := s.completeLinkedPaymentOrder(ctx, tx, paymentOrderID.Int64, true); err != nil {
 			return err
 		}
 	}
@@ -863,18 +872,18 @@ WHERE id = $1`, orderID, note, now); err != nil {
 }
 
 func (s *ShopService) FulfillPaidPaymentOrder(ctx context.Context, paymentOrderID int64) error {
-	return s.fulfillShopOrder(ctx, paymentOrderID, 0)
+	return s.fulfillShopOrder(ctx, paymentOrderID, 0, nil)
 }
 
 // FulfillWalletPaidOrder 处理「全额返点余额抵扣」的订单：没有外部支付单，
 // 但交付链路必须与正常支付完全一致（发货、佣金、库存扣减、幂等）。
 func (s *ShopService) FulfillWalletPaidOrder(ctx context.Context, shopOrderID int64) error {
-	return s.fulfillShopOrder(ctx, 0, shopOrderID)
+	return s.fulfillShopOrder(ctx, 0, shopOrderID, nil)
 }
 
 // fulfillShopOrder 按 paymentOrderID 或 shopOrderID 二选一定位订单并完成交付。
 // paymentOrderID <= 0 表示该订单没有外部支付单（全额余额抵扣）。
-func (s *ShopService) fulfillShopOrder(ctx context.Context, paymentOrderID, shopOrderID int64) error {
+func (s *ShopService) fulfillShopOrder(ctx context.Context, paymentOrderID, shopOrderID int64, verify func(*sql.Tx, *ShopOrder) error) error {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return err
@@ -906,15 +915,23 @@ FOR UPDATE`, arg).Scan(&order.ID, &order.UserID, &order.ProductID, &resolvedPaym
 	if err != nil {
 		return err
 	}
-	if resolvedPaymentOrderID.Valid && resolvedPaymentOrderID.Int64 > 0 {
-		paymentOrderID = resolvedPaymentOrderID.Int64
-	} else {
-		// 无外部支付单：全额抵扣订单，任何 payment_orders 回写都要跳过。
-		paymentOrderID = 0
+	switch {
+	case paymentOrderID > 0:
+		if !resolvedPaymentOrderID.Valid || resolvedPaymentOrderID.Int64 != paymentOrderID {
+			return infraerrors.Conflict("SHOP_PAYMENT_MISMATCH", "shop payment reference changed")
+		}
+	case resolvedPaymentOrderID.Valid:
+		return infraerrors.Conflict("SHOP_PAYMENT_MISMATCH", "shop order has a linked payment")
+	case verify != nil:
+		if err := verify(tx, &order); err != nil {
+			return err
+		}
+	case order.PayableCNYMinor != 0 || order.WalletAppliedCNYMinor <= 0 || order.WalletAppliedCNYMinor != order.SnapshotPriceCNYMinor:
+		return infraerrors.Conflict("SHOP_PAYMENT_MISMATCH", "wallet does not fully cover the order")
 	}
 	if order.SnapshotProductType == ShopProductTypeVirtual {
 		if order.Status == "fulfilled" || (order.Status == "paid" && order.FulfillmentStatus == "pending") {
-			if err := s.completeLinkedPaymentOrder(ctx, tx, paymentOrderID); err != nil {
+			if err := s.completeLinkedPaymentOrder(ctx, tx, paymentOrderID, true); err != nil {
 				return err
 			}
 			return tx.Commit()
@@ -924,10 +941,13 @@ FOR UPDATE`, arg).Scan(&order.ID, &order.UserID, &order.ProductID, &resolvedPaym
 		}
 	}
 	if order.FulfillmentStatus == "fulfilled" {
-		if err := s.completeLinkedPaymentOrder(ctx, tx, paymentOrderID); err != nil {
+		if err := s.completeLinkedPaymentOrder(ctx, tx, paymentOrderID, true); err != nil {
 			return err
 		}
 		return tx.Commit()
+	}
+	if order.Status != "pending" || order.FulfillmentStatus != "pending" {
+		return infraerrors.Conflict("INVALID_STATUS", "shop order cannot be fulfilled")
 	}
 	if order.SnapshotProductType == ShopProductTypePlatformUSDBalance {
 		amount, parseErr := decimal.NewFromString(order.SnapshotGrantUSD)
@@ -962,7 +982,7 @@ FOR UPDATE`, arg).Scan(&order.ID, &order.UserID, &order.ProductID, &resolvedPaym
 			return err
 		}
 	}
-	if err := s.completeLinkedPaymentOrder(ctx, tx, paymentOrderID); err != nil {
+	if err := s.completeLinkedPaymentOrder(ctx, tx, paymentOrderID, false); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -972,11 +992,42 @@ FOR UPDATE`, arg).Scan(&order.ID, &order.UserID, &order.ProductID, &resolvedPaym
 // paymentOrderID <= 0 表示订单没有外部支付单（全额返点余额抵扣），直接跳过，
 // 避免误写 payment_orders。本函数只负责写入，不再内部 Commit：
 // 提交交给调用方统一处理，否则会出现「已提交事务再 Commit」的 sql.ErrTxDone。
-func (s *ShopService) completeLinkedPaymentOrder(ctx context.Context, tx *sql.Tx, paymentOrderID int64) error {
+func (s *ShopService) completeLinkedPaymentOrder(ctx context.Context, tx *sql.Tx, paymentOrderID int64, replay bool) error {
 	if paymentOrderID <= 0 {
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE payment_orders SET status = $2, completed_at = COALESCE(completed_at, NOW()), updated_at = NOW() WHERE id = $1 AND status <> $2`, paymentOrderID, OrderStatusCompleted)
+	// Claims move the business order to a member but retain the original
+	// system guest on the payment. No other ownership mismatch is valid.
+	const match = `
+AND order_type='shop' AND refund_amount=0 AND paid_at IS NOT NULL
+AND EXISTS (
+ SELECT 1 FROM shop_orders s WHERE s.payment_order_id=$1 AND s.tenant_id=1
+ AND (s.user_id=payment_orders.user_id OR (
+   s.guest_token IS NOT NULL AND s.guest_contact<>'' AND EXISTS (
+     SELECT 1 FROM users u WHERE u.id=payment_orders.user_id AND u.deleted_at IS NULL
+     AND u.email='` + shopGuestUserEmail + `'
+   )))
+)`
+	// A retry (including manual handoff) may race a refund. Restrict the
+	// transition and roll back shop effects if the linked charge changed.
+	result, err := tx.ExecContext(ctx, `UPDATE payment_orders SET status = $2, completed_at = COALESCE(completed_at, NOW()), updated_at = NOW() WHERE id = $1 AND status <> $2
+AND status='PAID'`+match, paymentOrderID, OrderStatusCompleted)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n == 1 {
+		return err
+	}
+	if !replay {
+		return infraerrors.Conflict("SHOP_PAYMENT_MISMATCH", "linked payment is not eligible")
+	}
+	var completed int64
+	err = tx.QueryRowContext(ctx, `SELECT id FROM payment_orders WHERE id=$1 AND status='COMPLETED'`+match+`
+FOR UPDATE`, paymentOrderID).Scan(&completed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return infraerrors.Conflict("SHOP_PAYMENT_MISMATCH", "linked payment is not settled")
+	}
 	return err
 }
 

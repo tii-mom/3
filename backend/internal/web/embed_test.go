@@ -651,6 +651,15 @@ func TestFrontendServer_Middleware(t *testing.T) {
 		server, err := NewFrontendServer(provider)
 		require.NoError(t, err)
 
+		// Supply a real snapshot input for the legacy behavior. Current builds
+		// deliberately have a clean shell, checked separately below.
+		shell := []byte(`<div id="app"></div>`)
+		require.Contains(t, string(server.baseHTML), string(shell))
+		server.baseHTML = bytes.Replace(server.baseHTML, shell, []byte(`<div id="app"><div id="seo-snapshot">legacy page</div></div>`), 1)
+		server.appHTML = stripStaticSEOSnapshot(server.baseHTML)
+		server.cache.SetBaseHTML(server.baseHTML)
+		server.appCache.SetBaseHTML(server.appHTML)
+
 		router := gin.New()
 		router.Use(func(c *gin.Context) {
 			c.Set(middleware.CSPNonceKey, "test-nonce")
@@ -961,5 +970,29 @@ func BenchmarkFrontendServerServeIndexHTML(b *testing.B) {
 		c.Set(middleware.CSPNonceKey, "test-nonce")
 
 		server.serveIndexHTML(c)
+	}
+}
+
+func TestCurrentEmbeddedShellAndAssets(t *testing.T) {
+	server, err := NewFrontendServer(&mockSettingsProvider{settings: map[string]string{"site_logo": "/uploads/custom.png"}})
+	require.NoError(t, err)
+	router := gin.New()
+	router.Use(server.Middleware())
+	for _, agent := range []string{"Googlebot/2.1", "Mozilla/5.0"} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("User-Agent", agent)
+		router.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+		require.NotContains(t, w.Body.String(), `id="seo-snapshot"`)
+		require.Contains(t, w.Body.String(), `<div id="app"></div>`)
+		require.Contains(t, w.Body.String(), `<title>3API - AI API 接入与会员充值、成品号服务</title>`)
+		require.Contains(t, w.Body.String(), `<link rel="icon" href="/uploads/custom.png" />`)
+	}
+	for _, p := range []string{"assets/current.js", "logo.png", "favicon.ico", "assets/../../file-12345678.js"} {
+		require.False(t, isFingerprintedEmbeddedAssetPath(p))
+	}
+	for _, src := range []string{"//example.invalid", "http://example.invalid/logo", "data:text/html,abc", "https://name@example.invalid/a", "/a__CSP_NONCE_VALUE__"} {
+		require.Equal(t, server.baseHTML, injectSiteFavicon(server.baseHTML, []byte(`{"site_logo":"`+src+`"}`)))
 	}
 }

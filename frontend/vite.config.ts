@@ -382,7 +382,7 @@ function buildCategoryPage(category: PublicCategory & { products: PublicProduct[
       { title: '不索要密码', text: '代充只需登录状态凭证，充值后可一键登出让凭证失效。' },
     ],
     catalogItems: products.map((product) => ({
-      path: `/p/${productSlug(category.slug, product.id)}`,
+      path: `/${productSlug(category.slug, product.id)}`,
       label: product.name,
       price: formatPrice(product.price_cny_minor),
     })),

@@ -77,13 +77,13 @@ export async function connectA9WalletWithProof(payload: string): Promise<A9Conne
 export async function ensureBoundWalletConnected(expectedWalletRaw: string): Promise<void> {
   const ui = getUI()
   if (ui.connected && ui.account) {
-    if (normalizeTonAddress(ui.account.address) === expectedWalletRaw) return
+    if (ui.account.chain === '-239' && normalizeTonAddress(ui.account.address) === expectedWalletRaw) return
     await ui.disconnect()
   }
   ui.setConnectRequestParameters(null)
   const wallet: any = await ui.connectWallet()
   const connectedRaw = wallet?.account?.address ? normalizeTonAddress(wallet.account.address) : ''
-  if (connectedRaw !== expectedWalletRaw) {
+  if (wallet?.account?.chain !== '-239' || connectedRaw !== expectedWalletRaw) {
     await ui.disconnect()
     throw new Error('当前连接的钱包与 3API 账号绑定的钱包不一致，请切换钱包后重试')
   }
@@ -92,11 +92,18 @@ export async function ensureBoundWalletConnected(expectedWalletRaw: string): Pro
 export async function sendA9WalletTransaction(transaction: {
   validUntil: number
   messages: Array<{ address: string; amount: string; payload: string }>
-}): Promise<void> {
+}, expectedWalletRaw: string): Promise<void> {
   const ui = getUI()
-  if (!ui.connected) throw new Error('请先连接绑定的 TON 钱包')
-  const result: any = await ui.sendTransaction(transaction as any)
-  if (result && result.hasResponse === false) {
+  if (!ui.connected || ui.account?.chain !== '-239' ||
+      normalizeTonAddress(ui.account.address) !== expectedWalletRaw) {
+    throw new Error('钱包或网络已变化，请核对原订单。')
+  }
+  const result = await ui.sendTransaction({
+    ...transaction,
+    from: expectedWalletRaw,
+    network: '-239',
+  } as Parameters<TonConnectUI['sendTransaction']>[0])
+  if (!result || ('hasResponse' in result && result.hasResponse === false)) {
     throw new Error('钱包未返回交易回执，请在钱包内确认交易是否已发出')
   }
 }

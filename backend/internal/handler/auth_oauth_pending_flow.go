@@ -1306,6 +1306,38 @@ func consumePendingOAuthBrowserSessionTx(
 	return nil
 }
 
+// Confirm the exact pending target and atomically consume it with any identity
+// changes. Concurrent challenges for one provider callback cannot grant twice.
+func (h *AuthHandler) finishOAuthTOTP(ctx context.Context, session *dbent.PendingAuthSession, decision *dbent.IdentityAdoptionDecision, user *service.User) error {
+	client := h.entClient()
+	if client == nil {
+		return service.ErrServiceUnavailable
+	}
+	tx, err := client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	txCtx := dbent.NewTxContext(ctx, tx)
+	current, err := service.NewAuthPendingIdentityService(tx.Client()).ConsumeBrowserSession(txCtx, session.SessionToken, session.BrowserSessionKey)
+	if err != nil {
+		return err
+	}
+	if current.TargetUserID != nil && *current.TargetUserID != user.ID {
+		return infraerrors.Conflict("PENDING_AUTH_TARGET_USER_MISMATCH", "pending oauth target changed")
+	}
+	payload, _ := readCompletionResponse(current.LocalFlowState)
+	verified, _ := payload["verified_email_login"].(bool)
+	if verified && !strings.EqualFold(strings.TrimSpace(current.ResolvedEmail), strings.TrimSpace(user.Email)) {
+		return infraerrors.Conflict("AUTH_IDENTITY_EMAIL_MISMATCH", "verified email no longer matches the target")
+	}
+	grant := verified || !pendingOAuthCompletionCanIssueTokenPair(current, payload)
+	if err := applyPendingOAuthBindingTx(txCtx, tx, h.authService, h.userService, current, decision, &user.ID, true, grant); err != nil {
+		return infraerrors.InternalServer("PENDING_AUTH_BIND_APPLY_FAILED", "failed to bind pending oauth identity").WithCause(err)
+	}
+	return tx.Commit()
+}
+
 func applyPendingOAuthAdoptionAndConsumeSession(
 	ctx context.Context,
 	client *dbent.Client,
@@ -1668,7 +1700,12 @@ func (h *AuthHandler) bindPendingOAuthLogin(c *gin.Context, provider string) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	if h.totpService != nil && h.settingSvc.IsTotpEnabled(c.Request.Context()) && user.TotpEnabled {
+	required, err := h.loginRequiresTOTP(c.Request.Context(), user)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	if required {
 		tempToken, err := h.totpService.CreatePendingOAuthBindLoginSession(
 			c.Request.Context(),
 			user.ID,
@@ -2027,6 +2064,28 @@ func (h *AuthHandler) ExchangePendingOAuthCompletion(c *gin.Context) {
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
+	}
+	if canIssueTokenPair {
+		required, err := h.loginRequiresTOTP(c.Request.Context(), loginUser)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		if required {
+			temp, err := h.totpService.CreatePendingOAuthBindLoginSession(c.Request.Context(), loginUser.ID, loginUser.Email, sessionToken, browserSessionKey)
+			if err != nil {
+				response.ErrorFrom(c, service.ErrServiceUnavailable)
+				return
+			}
+			response.Success(c, gin.H{"requires_2fa": true, "temp_token": temp, "user_email_masked": service.MaskEmail(loginUser.Email), "redirect": session.RedirectTo})
+			return
+		}
+		if verified, _ := payload["verified_email_login"].(bool); verified {
+			// Enrollment changed after the provider callback. Restart login.
+			clearCookies()
+			response.ErrorFrom(c, service.ErrTotpRequired)
+			return
+		}
 	}
 	if err := applyPendingOAuthAdoption(c.Request.Context(), h.entClient(), h.authService, h.userService, session, decision, session.TargetUserID); err != nil {
 		response.ErrorFrom(c, infraerrors.InternalServer("PENDING_AUTH_ADOPTION_APPLY_FAILED", "failed to apply oauth profile adoption").WithCause(err))

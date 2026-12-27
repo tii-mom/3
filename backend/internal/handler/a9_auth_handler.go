@@ -74,7 +74,42 @@ func (h *AuthHandler) A9Verify(c *gin.Context) {
 		return
 	}
 	h.setA9AttemptCookie(c, "", -1)
-	h.respondWithExistingTokenPair(c, result.User, result.TokenPair)
+	h.completeA9Login(c, result.User)
+}
+
+// A verified wallet is the first factor. Only a completed login may mint
+// access/refresh tokens, set session cookies or record login success.
+func (h *AuthHandler) completeA9Login(c *gin.Context, user *service.User) {
+	ctx := c.Request.Context()
+	if err := ensureLoginUserActive(user); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	if err := h.ensureBackendModeAllowsUser(ctx, user); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	required, err := h.loginRequiresTOTP(ctx, user)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	if required {
+		pending, err := h.totpService.CreateLoginSession(ctx, user.ID, user.Email)
+		if err != nil {
+			response.InternalError(c, "Failed to create 2FA session")
+			return
+		}
+		response.Success(c, TotpLoginResponse{Requires2FA: true, TempToken: pending, UserEmailMasked: service.MaskEmail(user.Email)})
+		return
+	}
+	pair, err := h.authService.GenerateTokenPair(ctx, user, "")
+	if err != nil {
+		response.InternalError(c, "Failed to create wallet login session")
+		return
+	}
+	h.authService.RecordSuccessfulLogin(ctx, user.ID)
+	h.respondWithExistingTokenPair(c, user, pair)
 }
 
 func (h *AuthHandler) A9BindVerify(c *gin.Context) {

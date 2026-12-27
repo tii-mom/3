@@ -442,25 +442,16 @@ func (s *AuthService) IsEmailVerifyEnabled(ctx context.Context) bool {
 
 // Login 用户登录，返回JWT token
 func (s *AuthService) Login(ctx context.Context, email, password string) (string, *User, error) {
-	// 查找用户
-	user, err := s.userRepo.GetByEmail(ctx, email)
+	user, err := s.ValidatePasswordCredentials(ctx, email, password)
 	if err != nil {
-		if errors.Is(err, ErrUserNotFound) {
-			return "", nil, ErrInvalidCredentials
-		}
-		// 记录数据库错误但不暴露给用户
-		logger.LegacyPrintf("service.auth", "[Auth] Database error during login: %v", err)
-		return "", nil, ErrServiceUnavailable
+		return "", nil, err
 	}
-
-	// 验证密码
-	if !s.CheckPassword(password, user.PasswordHash) {
-		return "", nil, ErrInvalidCredentials
+	required, err := s.settingService.LoginRequiresTOTP(ctx, user)
+	if err != nil {
+		return "", nil, err
 	}
-
-	// 检查用户状态
-	if !user.IsActive() {
-		return "", nil, ErrUserNotActive
+	if required {
+		return "", nil, ErrTotpRequired
 	}
 
 	// 生成JWT token
@@ -558,6 +549,12 @@ func (s *AuthService) LoginOrRegisterOAuth(ctx context.Context, email, username 
 		return "", nil, ErrUserNotActive
 	}
 
+	if required, err := s.settingService.LoginRequiresTOTP(ctx, user); err != nil {
+		return "", nil, err
+	} else if required {
+		return "", nil, ErrTotpRequired
+	}
+
 	// 尽力补全：当用户名为空时，使用第三方返回的用户名回填。
 	if user.Username == "" && username != "" {
 		user.Username = username
@@ -602,6 +599,12 @@ func (s *AuthService) LoginOrRegisterOAuthWithTokenPairAndPromoCode(ctx context.
 }
 
 func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, email, username, invitationCode, affiliateCode, promoCode, signupSource string) (*TokenPair, *User, error) {
+	return s.provisionOAuthAccount(ctx, email, username, invitationCode, affiliateCode, promoCode, signupSource, nil)
+}
+
+// A9 must finish binding and evaluate second-factor policy before issuing
+// any session. Its synthetic signup identity must never adopt an existing user.
+func (s *AuthService) provisionOAuthAccount(ctx context.Context, email, username, invitationCode, affiliateCode, promoCode, signupSource string, createBound func(context.Context, *User) error) (*TokenPair, *User, error) {
 	// 检查 refreshTokenCache 是否可用
 	if s.refreshTokenCache == nil {
 		return nil, nil, errors.New("refresh token cache not configured")
@@ -678,6 +681,9 @@ func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, ema
 				SignupSource: signupSource,
 			}
 
+			if createBound != nil && invitationRedeemCode != nil {
+				return nil, nil, ErrOAuthInvitationRequired
+			}
 			if s.entClient != nil && invitationRedeemCode != nil {
 				tx, err := s.entClient.Tx(ctx)
 				if err != nil {
@@ -715,7 +721,17 @@ func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, ema
 					s.bindOAuthAffiliate(ctx, user.ID, affiliateCode)
 				}
 			} else {
-				if err := s.userRepo.Create(ctx, newUser); err != nil {
+				create := s.userRepo.Create
+				if createBound != nil {
+					create = createBound
+				}
+				if err := create(ctx, newUser); err != nil {
+					if createBound != nil {
+						if errors.Is(err, ErrEmailExists) {
+							return nil, nil, ErrEmailExists
+						}
+						return nil, nil, ErrServiceUnavailable
+					}
 					if errors.Is(err, ErrEmailExists) {
 						user, err = s.userRepo.GetByEmail(ctx, email)
 						if err != nil {
@@ -747,8 +763,21 @@ func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, ema
 		}
 	}
 
+	if createBound != nil && !created {
+		return nil, nil, ErrEmailExists
+	}
 	if !user.IsActive() {
 		return nil, nil, ErrUserNotActive
+	}
+
+	// A registration callback racing an existing account cannot be used as
+	// a login shortcut. Existing users must resume the normal pending flow.
+	if !created {
+		if required, err := s.settingService.LoginRequiresTOTP(ctx, user); err != nil {
+			return nil, nil, err
+		} else if required {
+			return nil, nil, ErrTotpRequired
+		}
 	}
 
 	if user.Username == "" && username != "" {
@@ -759,6 +788,9 @@ func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, ema
 	}
 	if created {
 		user = s.applyOAuthSignupPromoCode(ctx, user, promoCode)
+	}
+	if createBound != nil {
+		return nil, user, nil
 	}
 	tokenPair, err := s.GenerateTokenPair(ctx, user, "")
 	if err != nil {

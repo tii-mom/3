@@ -338,8 +338,30 @@ VALUES (1, $1, $2, 'financial-gate-sku', '', '', 'virtual', $3, 0, $4, $3)
 RETURNING id`, buyerA, productID, priceMinor, commission).Scan(&orderA); err != nil {
 		return "", fmt.Errorf("insert externally paid shop order: %w", err)
 	}
-	if err := shop.FulfillWalletPaidOrder(ctx, orderA); err != nil {
-		return "", fmt.Errorf("fulfil externally paid shop order: %w", err)
+	// An external payment must never be accepted as a wallet deduction.
+	if err := shop.FulfillWalletPaidOrder(ctx, orderA); err == nil {
+		return "", errors.New("external order accepted without a linked charge")
+	}
+	var charge int64
+	if err := db.QueryRowContext(ctx, `
+INSERT INTO payment_orders (user_id,user_email,amount,pay_amount,fee_rate,recharge_code,
+ payment_type,payment_trade_no,order_type,status,out_trade_no,expires_at,paid_at)
+VALUES ($1,'financial-gate@example.invalid',$2::numeric/100,$2::numeric/100,0,'FGATE-SHOP',
+ 'gate','fgate-shop-trade','shop','PAID','fgate-shop-order',NOW()+INTERVAL '30 minutes',NOW())
+RETURNING id`, buyerA, priceMinor).Scan(&charge); err != nil {
+		return "", fmt.Errorf("seed paid shop charge: %w", err)
+	}
+	if err := shop.AttachPaymentOrder(ctx, orderA, buyerA, charge); err != nil {
+		return "", fmt.Errorf("attach paid shop charge: %w", err)
+	}
+	for range 2 {
+		if err := shop.FulfillPaidPaymentOrder(ctx, charge); err != nil {
+			return "", fmt.Errorf("fulfil externally paid shop order: %w", err)
+		}
+	}
+	var completed bool
+	if err := db.QueryRowContext(ctx, `SELECT status='COMPLETED' AND completed_at IS NOT NULL FROM payment_orders WHERE id=$1`, charge).Scan(&completed); err != nil || !completed {
+		return "", fmt.Errorf("linked charge did not complete: completed=%v, err=%v", completed, err)
 	}
 	var base, bps, amount int64
 	var commissionStatus, beneficiaryID string

@@ -112,6 +112,17 @@ func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 
 	// Fetch plans with group info
 	plans, _ := h.configService.ListPlansForSale(ctx)
+	a9Info := h.paymentService.A9CheckoutInfo(ctx, cfg)
+	if a9Info.Enabled {
+		if limitsResp.Methods == nil {
+			limitsResp.Methods = map[string]service.MethodLimits{}
+		}
+		limitsResp.Methods["a9"] = service.MethodLimits{
+			PaymentType: "a9", DisplayName: "A9 代币（TON）", Currency: payment.DefaultPaymentCurrency,
+			FeeRate: 0, DailyLimit: a9Info.DailyLimit, SingleMin: a9Info.MinAmount, SingleMax: a9Info.MaxAmount,
+		}
+		limitsResp.GlobalMin, limitsResp.GlobalMax = checkoutGlobalLimits(limitsResp.Methods)
+	}
 	groupInfo := h.configService.GetGroupInfoMap(ctx, plans)
 	planList := make([]checkoutPlan, 0, len(plans))
 	for _, p := range plans {
@@ -145,7 +156,37 @@ func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 		HelpImageURL:              cfg.HelpImageURL,
 		StripePublishableKey:      cfg.StripePublishableKey,
 		AlipayForceQRCode:         cfg.AlipayForceQRCode,
+		A9:                        a9Info,
 	})
+}
+
+// checkoutGlobalLimits mirrors the union semantics of GetAvailableMethodLimits
+// after the synthetic A9 method is appended for the unified checkout page.
+func checkoutGlobalLimits(methods map[string]service.MethodLimits) (float64, float64) {
+	var globalMin, globalMax float64
+	initialized := false
+	for _, limits := range methods {
+		if !initialized {
+			globalMin, globalMax = limits.SingleMin, limits.SingleMax
+			initialized = true
+			continue
+		}
+		if globalMin > 0 {
+			if limits.SingleMin <= 0 {
+				globalMin = 0
+			} else if limits.SingleMin < globalMin {
+				globalMin = limits.SingleMin
+			}
+		}
+		if globalMax > 0 {
+			if limits.SingleMax <= 0 {
+				globalMax = 0
+			} else if limits.SingleMax > globalMax {
+				globalMax = limits.SingleMax
+			}
+		}
+	}
+	return globalMin, globalMax
 }
 
 type checkoutInfoResponse struct {
@@ -161,6 +202,7 @@ type checkoutInfoResponse struct {
 	HelpImageURL              string                          `json:"help_image_url"`
 	StripePublishableKey      string                          `json:"stripe_publishable_key"`
 	AlipayForceQRCode         bool                            `json:"alipay_force_qrcode"`
+	A9                        *service.A9CheckoutInfo         `json:"a9,omitempty"`
 }
 
 type checkoutPlan struct {
@@ -367,6 +409,26 @@ func (h *PaymentHandler) GetOrder(c *gin.Context) {
 		return
 	}
 	response.Success(c, sanitizePaymentOrderForResponse(order))
+}
+
+// GetA9PaymentForOrder returns the resumable A9 invoice for an owned payment
+// order. GET /api/v1/payment/orders/:id/a9-payment
+func (h *PaymentHandler) GetA9PaymentForOrder(c *gin.Context) {
+	subject, ok := requireAuth(c)
+	if !ok {
+		return
+	}
+	orderID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || orderID <= 0 {
+		response.BadRequest(c, "Invalid order ID")
+		return
+	}
+	invoice, err := h.paymentService.GetA9PaymentForOrder(c.Request.Context(), subject.UserID, orderID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, invoice)
 }
 
 // CancelOrder cancels a pending order for the authenticated user.

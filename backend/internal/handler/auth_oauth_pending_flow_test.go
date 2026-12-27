@@ -3298,6 +3298,7 @@ func (s *oauthPendingFlowDefaultSubAssignerStub) AssignOrExtendSubscription(
 }
 
 type oauthPendingFlowTotpCacheStub struct {
+	usedCodes      map[int64]map[string]bool
 	setupSessions  map[int64]*service.TotpSetupSession
 	loginSessions  map[string]*service.TotpLoginSession
 	verifyAttempts map[int64]int
@@ -3341,6 +3342,21 @@ func (s *oauthPendingFlowTotpCacheStub) SetLoginSession(_ context.Context, tempT
 func (s *oauthPendingFlowTotpCacheStub) DeleteLoginSession(_ context.Context, tempToken string) error {
 	delete(s.loginSessions, tempToken)
 	return nil
+}
+
+func (s *oauthPendingFlowTotpCacheStub) ConsumeVerification(_ context.Context, userID int64, proofID, tempToken string) (bool, error) {
+	if s.usedCodes == nil {
+		s.usedCodes = make(map[int64]map[string]bool)
+	}
+	if s.usedCodes[userID] == nil {
+		s.usedCodes[userID] = make(map[string]bool)
+	}
+	if s.usedCodes[userID][proofID] || (tempToken != "" && s.loginSessions[tempToken] == nil) {
+		return false, nil
+	}
+	s.usedCodes[userID][proofID] = true
+	delete(s.loginSessions, tempToken)
+	return true, nil
 }
 
 func (s *oauthPendingFlowTotpCacheStub) IncrementVerifyAttempts(_ context.Context, userID int64) (int, error) {

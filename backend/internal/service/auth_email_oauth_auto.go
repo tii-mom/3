@@ -118,6 +118,13 @@ func (s *AuthService) loginOrRegisterVerifiedEmailOAuth(
 	if !user.IsActive() {
 		return nil, nil, ErrUserNotActive
 	}
+	// Defer identity acquisition and first-bind grants as well as session
+	// creation. The callback resumes this verified user through pending OAuth.
+	if required, err := s.settingService.LoginRequiresTOTP(ctx, user); err != nil {
+		return nil, nil, err
+	} else if required {
+		return nil, user, ErrTotpRequired
+	}
 	if err := s.ensureEmailOAuthIdentity(ctx, user.ID, EmailOAuthIdentityInput{
 		ProviderType:     providerType,
 		ProviderKey:      providerKey,

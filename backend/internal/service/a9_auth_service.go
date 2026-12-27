@@ -53,8 +53,13 @@ type A9WalletVerifyRequest struct {
 	Proof           a9.Proof `json:"proof"`
 }
 
+// A9AccountWriter must persist the user, opening credits, identity and wallet
+// binding in one transaction. Post-signup hooks only run after this commits.
+type A9AccountWriter interface {
+	CreateA9WalletAccount(context.Context, *User, A9WalletBinding, time.Time) error
+}
+
 type A9LoginResult struct {
-	TokenPair  *TokenPair
 	User       *User
 	Binding    *A9WalletBinding
 	NewAccount bool
@@ -103,7 +108,9 @@ func (s *A9AuthService) IssueChallenge(ctx context.Context, purpose string, user
 	if err != nil {
 		return nil, err
 	}
-	expiresAt := now.Add(A9ChallengeTTL)
+	// PostgreSQL timestamps use microseconds. Round down explicitly so
+	// storage cannot extend a challenge past its original deadline.
+	expiresAt := now.Add(A9ChallengeTTL).Truncate(time.Microsecond)
 	var owner any
 	if userID > 0 {
 		owner = userID
@@ -189,9 +196,16 @@ func (s *A9AuthService) VerifyLogin(ctx context.Context, attempt string, req A9W
 	if err != nil {
 		return nil, err
 	}
-	backendMode := s.auth != nil && s.auth.settingService != nil && s.auth.settingService.IsBackendModeEnabled(ctx)
+	return s.loginVerifiedWallet(ctx, verified, now)
+}
+
+func (s *A9AuthService) loginVerifiedWallet(ctx context.Context, verified *a9.VerifyResult, now time.Time) (*A9LoginResult, error) {
+	if s.auth == nil || s.auth.userRepo == nil || s.auth.settingService == nil {
+		return nil, ErrServiceUnavailable
+	}
+	backendMode := s.auth.settingService.IsBackendModeEnabled(ctx)
 	var result *A9LoginResult
-	err = s.withWalletLock(ctx, verified.WalletRaw, func() error {
+	err := s.withWalletLock(ctx, verified.WalletRaw, func() error {
 		binding, err := s.loadBindingByWallet(ctx, verified.WalletRaw)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -210,11 +224,7 @@ func (s *A9AuthService) VerifyLogin(ctx context.Context, attempt string, req A9W
 			if backendMode && !user.IsAdmin() {
 				return infraerrors.Forbidden("BACKEND_MODE_ADMIN_ONLY", "backend mode allows administrator login only")
 			}
-			tokenPair, err := s.auth.GenerateTokenPair(ctx, user, "")
-			if err != nil {
-				return err
-			}
-			result = &A9LoginResult{TokenPair: tokenPair, User: user, Binding: binding}
+			result = &A9LoginResult{User: user, Binding: binding}
 			return nil
 		}
 		if backendMode {
@@ -227,20 +237,22 @@ func (s *A9AuthService) VerifyLogin(ctx context.Context, attempt string, req A9W
 		}
 		email := "wallet-" + nonce + "@" + a9SyntheticEmailDomain
 		username := "A9 Wallet " + verified.WalletRaw[len(verified.WalletRaw)-6:]
-		tokenPair, user, err := s.auth.LoginOrRegisterOAuthWithTokenPairAndPromoCode(ctx, email, username, "", "", "", "email")
+		writer, ok := s.auth.userRepo.(A9AccountWriter)
+		if !ok {
+			return ErrServiceUnavailable
+		}
+		binding = &A9WalletBinding{
+			WalletRaw: verified.WalletRaw, WalletAddress: verified.WalletFriendly,
+			Network: s.cfg.Network, PublicKeyHex: verified.PublicKeyHex, WalletVersion: verified.WalletVersion,
+		}
+		_, user, err := s.auth.provisionOAuthAccount(ctx, email, username, "", "", "", "email", func(ctx context.Context, u *User) error {
+			return writer.CreateA9WalletAccount(ctx, u, *binding, now)
+		})
 		if err != nil {
 			return err
 		}
-		if _, err := s.db.ExecContext(ctx, `
-INSERT INTO a9_wallet_bindings (user_id, wallet_address, network, public_key_hex, wallet_version, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $6)`, user.ID, verified.WalletRaw, s.cfg.Network, verified.PublicKeyHex, verified.WalletVersion, now); err != nil {
-			return fmt.Errorf("bind new A9 wallet account: %w", err)
-		}
-		binding = &A9WalletBinding{
-			UserID: user.ID, WalletRaw: verified.WalletRaw, WalletAddress: verified.WalletFriendly,
-			Network: s.cfg.Network, PublicKeyHex: verified.PublicKeyHex, WalletVersion: verified.WalletVersion,
-		}
-		result = &A9LoginResult{TokenPair: tokenPair, User: user, Binding: binding, NewAccount: true}
+		binding.UserID = user.ID
+		result = &A9LoginResult{User: user, Binding: binding, NewAccount: true}
 		return nil
 	})
 	if err != nil {
@@ -257,11 +269,20 @@ func (s *A9AuthService) BindWallet(ctx context.Context, userID int64, attempt st
 	if err != nil {
 		return nil, err
 	}
+	return s.bindVerifiedWallet(ctx, userID, verified, now)
+}
+
+func (s *A9AuthService) bindVerifiedWallet(ctx context.Context, userID int64, verified *a9.VerifyResult, now time.Time) (*A9WalletBinding, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// FOR UPDATE cannot lock a missing row. Serialize with first login for this
+	// wallet before testing ownership. Commit or rollback releases this lock.
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", a9WalletLockID(verified.WalletRaw)); err != nil {
+		return nil, err
+	}
 	var existingUser int64
 	var existingWallet string
 	err = tx.QueryRowContext(ctx, `SELECT user_id, wallet_address FROM a9_wallet_bindings WHERE wallet_address = $1 FOR UPDATE`, verified.WalletRaw).Scan(&existingUser, &existingWallet)
@@ -336,24 +357,28 @@ FROM a9_wallet_bindings WHERE wallet_address = $1`, walletRaw).Scan(
 	return &item, nil
 }
 
+func a9WalletLockID(walletRaw string) int64 {
+	hash := sha256.Sum256([]byte("a9-wallet-login:" + walletRaw))
+	return int64(uint64(hash[0])<<56 | uint64(hash[1])<<48 | uint64(hash[2])<<40 | uint64(hash[3])<<32 |
+		uint64(hash[4])<<24 | uint64(hash[5])<<16 | uint64(hash[6])<<8 | uint64(hash[7]))
+}
+
 // withWalletLock serializes first-time account provisioning for one wallet.
 func (s *A9AuthService) withWalletLock(ctx context.Context, walletRaw string, fn func() error) error {
-	conn, err := s.db.Conn(ctx)
+	// A transaction lock cannot leak back into the connection pool if the
+	// request is cancelled. Do not exhaust the pool waiting on a busy wallet.
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = conn.Close() }()
-	hash := sha256.Sum256([]byte("a9-wallet-login:" + walletRaw))
-	lockID := int64(uint64(hash[0])<<56 | uint64(hash[1])<<48 | uint64(hash[2])<<40 | uint64(hash[3])<<32 |
-		uint64(hash[4])<<24 | uint64(hash[5])<<16 | uint64(hash[6])<<8 | uint64(hash[7]))
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, lockID); err != nil {
+	defer func() { _ = tx.Rollback() }()
+	var acquired bool
+	if err := tx.QueryRowContext(ctx, "SELECT pg_try_advisory_xact_lock($1)", a9WalletLockID(walletRaw)).Scan(&acquired); err != nil {
 		return err
 	}
-	defer func() {
-		unlockCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_, _ = conn.ExecContext(unlockCtx, `SELECT pg_advisory_unlock($1)`, lockID)
-	}()
+	if !acquired {
+		return infraerrors.Conflict("A9_WALLET_BUSY", "wallet binding or login is already in progress")
+	}
 	return fn()
 }
 

@@ -43,20 +43,27 @@ var requiredFinancialMigrations = []string{
 	"211_promotion_single_level.sql",
 	"212_promotion_drop_tiers.sql",
 	"213_shop_wallet_deduction.sql",
+	// Require the complete compatible A9 invoice schema on the isolated restore.
+	"217_a9_wallet_token_payment.sql",
+	"218_a9_strict_finality_evidence.sql",
+	"219_a9_universal_payment_invoices.sql",
+	"220_a9_once_and_reconcile.sql",
+	"221_a9_invoice_quote.sql",
 }
 
 type gateReport struct {
-	DatabaseVersion       string            `json:"database_version"`
-	DatabaseName          string            `json:"database_name"`
-	DatabaseHost          string            `json:"database_host"`
-	MigrationsBefore      int64             `json:"migrations_before"`
-	MigrationsAfterFirst  int64             `json:"migrations_after_first"`
-	MigrationsAfterSecond int64             `json:"migrations_after_second"`
-	RequiredMigrations    []string          `json:"required_migrations"`
-	Reconciliation        map[string]int64  `json:"reconciliation"`
-	OutboxByStatus        map[string]int64  `json:"outbox_by_status"`
-	Scenarios             map[string]string `json:"scenarios,omitempty"`
-	Duration              string            `json:"duration"`
+	VerifiedMigrationChecksums map[string]string `json:"verified_migration_checksums"`
+	DatabaseVersion            string            `json:"database_version"`
+	DatabaseName               string            `json:"database_name"`
+	DatabaseHost               string            `json:"database_host"`
+	MigrationsBefore           int64             `json:"migrations_before"`
+	MigrationsAfterFirst       int64             `json:"migrations_after_first"`
+	MigrationsAfterSecond      int64             `json:"migrations_after_second"`
+	RequiredMigrations         []string          `json:"required_migrations"`
+	Reconciliation             map[string]int64  `json:"reconciliation"`
+	OutboxByStatus             map[string]int64  `json:"outbox_by_status"`
+	Scenarios                  map[string]string `json:"scenarios,omitempty"`
+	Duration                   string            `json:"duration"`
 }
 
 type zeroCheck struct {
@@ -246,7 +253,8 @@ func runGate(ctx context.Context, db *sql.DB) (*gateReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyRequiredMigrations(ctx, db); err != nil {
+	report.VerifiedMigrationChecksums = make(map[string]string, len(requiredFinancialMigrations))
+	if err := verifyRequiredMigrations(ctx, db, report.VerifiedMigrationChecksums); err != nil {
 		return nil, err
 	}
 	if err := repository.ApplyMigrations(ctx, db); err != nil {
@@ -319,7 +327,7 @@ func migrationCount(ctx context.Context, db *sql.DB) (int64, error) {
 	return count, nil
 }
 
-func verifyRequiredMigrations(ctx context.Context, db *sql.DB) error {
+func verifyRequiredMigrations(ctx context.Context, db *sql.DB, verified map[string]string) error {
 	for _, name := range requiredFinancialMigrations {
 		content, err := migrations.FS.ReadFile(name)
 		if err != nil {
@@ -334,6 +342,7 @@ func verifyRequiredMigrations(ctx context.Context, db *sql.DB) error {
 		if actual != expected {
 			return fmt.Errorf("required migration %s checksum mismatch: db=%s embedded=%s", name, actual, expected)
 		}
+		verified[name] = actual
 	}
 	return nil
 }

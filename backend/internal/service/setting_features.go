@@ -164,6 +164,25 @@ func (s *SettingService) IsPasswordResetEnabled(ctx context.Context) bool {
 	return value == "true"
 }
 
+// LoginRequiresTOTP checks the configured policy before issuing a session.
+// Turning off enrollment does not revoke an existing account factor.
+func (s *SettingService) LoginRequiresTOTP(ctx context.Context, user *User) (bool, error) {
+	if user == nil {
+		return false, ErrUserNotActive
+	}
+	if !user.TotpEnabled {
+		return false, nil
+	}
+	if s == nil || s.settingRepo == nil {
+		return false, ErrServiceUnavailable
+	}
+	v, err := s.settingRepo.GetValue(ctx, SettingKeyTotpEnabled)
+	if err != nil || (v != "true" && v != "false") {
+		return false, ErrServiceUnavailable
+	}
+	return true, nil
+}
+
 // IsTotpEnabled 检查是否启用 TOTP 双因素认证功能
 func (s *SettingService) IsTotpEnabled(ctx context.Context) bool {
 	value, err := s.settingRepo.GetValue(ctx, SettingKeyTotpEnabled)

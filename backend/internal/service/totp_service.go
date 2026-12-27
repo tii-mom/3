@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/pquerna/otp/totp"
@@ -15,6 +18,7 @@ import (
 )
 
 var (
+	ErrTotpRequired        = infraerrors.Unauthorized("TOTP_REQUIRED", "second factor required")
 	ErrTotpNotEnabled      = infraerrors.BadRequest("TOTP_NOT_ENABLED", "totp feature is not enabled")
 	ErrTotpAlreadyEnabled  = infraerrors.BadRequest("TOTP_ALREADY_ENABLED", "totp is already enabled for this account")
 	ErrTotpNotSetup        = infraerrors.BadRequest("TOTP_NOT_SETUP", "totp is not set up for this account")
@@ -36,6 +40,7 @@ type TotpCache interface {
 	GetLoginSession(ctx context.Context, tempToken string) (*TotpLoginSession, error)
 	SetLoginSession(ctx context.Context, tempToken string, session *TotpLoginSession, ttl time.Duration) error
 	DeleteLoginSession(ctx context.Context, tempToken string) error
+	ConsumeVerification(ctx context.Context, userID int64, proofID, tempToken string) (bool, error)
 
 	// Rate limiting
 	IncrementVerifyAttempts(ctx context.Context, userID int64) (int, error)
@@ -323,15 +328,44 @@ func (s *TotpService) Disable(ctx context.Context, userID int64, emailCode, pass
 	return nil
 }
 
-// VerifyCode verifies a TOTP code for a user
+// VerifyLoginCode reserves the code and consumes the pending session together,
+// before any OAuth binding, login event, refresh token or cookie can be issued.
+func (s *TotpService) VerifyLoginCode(ctx context.Context, tempToken, code string) (*TotpLoginSession, error) {
+	if s == nil || s.cache == nil || tempToken == "" {
+		return nil, ErrServiceUnavailable
+	}
+	session, err := s.cache.GetLoginSession(ctx, tempToken)
+	if err != nil {
+		return nil, ErrServiceUnavailable
+	}
+	if session == nil || session.UserID <= 0 || !session.TokenExpiry.After(time.Now()) {
+		return nil, infraerrors.BadRequest("TOTP_SESSION_EXPIRED", "invalid or expired 2FA session")
+	}
+	if err := s.verifyCode(ctx, session.UserID, code, tempToken); err != nil {
+		return nil, err
+	}
+	return session, nil
+}
+
 func (s *TotpService) VerifyCode(ctx context.Context, userID int64, code string) error {
+	return s.verifyCode(ctx, userID, code, "")
+}
+
+func (s *TotpService) verifyCode(ctx context.Context, userID int64, code, tempToken string) error {
+	if s == nil || s.cache == nil || s.encryptor == nil || s.userRepo == nil {
+		return ErrServiceUnavailable
+	}
+	code = strings.TrimSpace(code)
 	slog.Debug("totp_verify_code_called",
 		"user_id", userID,
 		"code_len", len(code))
 
 	// Check rate limiting
 	attempts, err := s.cache.GetVerifyAttempts(ctx, userID)
-	if err == nil && attempts >= maxTotpAttempts {
+	if err != nil {
+		return ErrServiceUnavailable
+	}
+	if attempts >= maxTotpAttempts {
 		return ErrTotpTooManyAttempts
 	}
 
@@ -379,6 +413,18 @@ func (s *TotpService) VerifyCode(ctx context.Context, userID int64, code string)
 	if !valid {
 		// Increment failed attempts
 		_, _ = s.cache.IncrementVerifyAttempts(ctx, userID)
+		return ErrTotpInvalidCode
+	}
+
+	// A keyed identifier avoids storing the six-digit code. Key by the code,
+	// not the server clock, so adjacent time windows share the replay guard.
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte("3api:totp:verify:" + code))
+	consumed, err := s.cache.ConsumeVerification(ctx, userID, hex.EncodeToString(mac.Sum(nil)), tempToken)
+	if err != nil {
+		return ErrServiceUnavailable
+	}
+	if !consumed {
 		return ErrTotpInvalidCode
 	}
 

@@ -308,6 +308,7 @@ export default {
       wxpay: 'WeChat Pay',
       stripe: 'Stripe',
       airwallex: 'Airwallex',
+      a9: 'A9 Token (TON)',
       card: 'Card',
       link: 'Link',
       alipay_direct: 'Alipay (Direct)',

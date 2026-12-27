@@ -158,12 +158,12 @@
                   </div>
                 </div>
                 <button
-                  v-if="order.a9_payment && order.status === 'pending'"
+                  v-if="order.a9_payment"
                   type="button"
                   class="rounded-xl bg-primary-500 px-3 py-2 text-xs font-semibold text-white transition hover:bg-primary-600"
                   @click="continueA9Payment(order)"
                 >
-                  继续支付 A9
+                  查询 A9 订单
                 </button>
                 <button
                   v-if="needsDelivery(order) && order.status !== 'pending'"
@@ -369,6 +369,8 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import DeliveryForm from '@/components/shop/DeliveryForm.vue'
+import { a9OrderError, matchesOrder, walletMatches } from '@/components/shop/a9PaymentSafety'
+import { capturePaymentSession } from '@/api/authSession'
 import A9PaymentDialog from '@/components/shop/A9PaymentDialog.vue'
 import { a9API, formatA9Raw, type A9PaymentView, type A9WalletBinding } from '@/api/a9'
 import { useA9WalletAuth } from '@/composables/useA9WalletAuth'
@@ -403,6 +405,7 @@ const payDialog = reactive({
   payUrl: '',
 })
 const a9Wallet = ref<A9WalletBinding | null>(null)
+const unresolvedA9Products = new Set<number>()
 const a9Dialog = reactive<{ open: boolean; invoice: A9PaymentView | null }>({ open: false, invoice: null })
 const { busy: a9Binding, bindWallet } = useA9WalletAuth()
 
@@ -544,7 +547,7 @@ function orderLabel(order: ShopOrder): string {
 }
 
 function canCancelOrder(order: ShopOrder): boolean {
-  return order.status === 'pending' && !!order.payment_order_id
+  return order.status === 'pending' && !order.a9_payment && !!order.payment_order_id
 }
 
 function scrollToProduct(productID: number) {
@@ -634,6 +637,16 @@ async function scrollToQueryProduct() {
   if (!Number.isFinite(id) || id <= 0) return
   await nextTick()
   scrollToProduct(id)
+  if (route.query.buy === '1') {
+    const product = products.value.find(item => item.id === id)
+    if (product) {
+      openCheckout(product)
+      const method = Array.isArray(route.query.method) ? route.query.method[0] : route.query.method
+      if (method === 'a9' && checkoutDialog.open && checkoutMethodAvailable('a9')) {
+        checkoutDialog.method = 'a9'
+      }
+    }
+  }
 }
 
 async function loadCheckoutMethods() {
@@ -693,13 +706,18 @@ async function bindA9Wallet() {
 }
 
 function onA9Paid(invoice: A9PaymentView) {
+  const item = orders.value.find(order => order.id === invoice.shop_order_id)
+  if (item) unresolvedA9Products.delete(item.product_id)
   appStore.showToast('success', `A9 支付已确认：${formatA9Raw(invoice.amount_a9_raw)} A9`, 3500)
   void loadOrders()
 }
 
 function continueA9Payment(order: ShopOrder) {
-  if (!order.a9_payment) return
-  a9Dialog.invoice = order.a9_payment
+  if (!matchesOrder(order.a9_payment, 'shop', order.id, order.order_no)) {
+    appStore.showToast('error', 'A9 订单信息不一致，请联系客服核对。', 4000)
+    return
+  }
+  a9Dialog.invoice = order.status === 'pending' ? order.a9_payment : { ...order.a9_payment, wallet_attempted: true }
   a9Dialog.open = true
 }
 
@@ -772,9 +790,19 @@ async function confirmCheckout() {
   creatingProductID.value = product.id
   const visibleMethod = method ? (normalizeVisibleMethod(method) || method) : ''
   const isA9 = method === 'a9'
+  const a9Session = isA9 ? capturePaymentSession() : null
   const forceQRCode = !!(alipayForceQRCode.value && visibleMethod === 'alipay')
   const orderType: OrderType = 'shop'
   try {
+    if (a9Session) {
+      if (!a9Session() || unresolvedA9Products.has(product.id)) {
+        closeCheckout()
+        appStore.showToast('warning', a9OrderError(undefined, true), 5000)
+        await loadOrders()
+        return
+      }
+      unresolvedA9Products.add(product.id)
+    }
     const res = await shopAPI.createOrder({
       product_id: product.id,
       payment_type: visibleMethod,
@@ -782,10 +810,10 @@ async function confirmCheckout() {
       is_mobile: forceQRCode ? false : isMobileDevice(),
       use_wallet: isA9 ? false : checkoutDialog.useWallet,
     })
-    if (isA9) {
-      if (!res.data?.a9_payment) {
-        appStore.showToast('error', '下单未返回 A9 支付信息，请稍后重试', 3000)
-        return
+    if (a9Session) {
+      if (!a9Session() || !matchesOrder(res.data?.a9_payment, 'shop', res.data.shop_order_id, res.data.order_no) ||
+          !walletMatches(res.data.a9_payment, a9Wallet.value)) {
+        throw new Error('A9 order requires review')
       }
       closeCheckout()
       a9Dialog.invoice = res.data.a9_payment
@@ -874,7 +902,13 @@ async function confirmCheckout() {
     }
     await loadOrders()
   } catch (error: any) {
-    appStore.showToast('error', error?.message || '创建订单失败', 3000)
+    if (a9Session) {
+      closeCheckout()
+      appStore.showToast('warning', a9OrderError(error, true), 5000)
+      await loadOrders()
+    } else {
+      appStore.showToast('error', error?.message || '创建订单失败', 3000)
+    }
   } finally {
     creatingProductID.value = null
   }

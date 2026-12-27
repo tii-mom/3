@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { AuthResponse } from '@/types'
+import type { LoginResponse } from './auth'
 
 export interface A9PublicConfig {
   wallet_login_enabled: boolean
@@ -50,9 +50,12 @@ export interface A9VerifyPayload {
 
 export interface A9PaymentView {
   id: number
-  shop_order_id: number
+  shop_order_id?: number
+  payment_order_id?: number
+  order_type?: 'shop' | 'balance' | 'subscription'
   order_no: string
   status: 'pending' | 'paid' | 'expired' | 'review' | 'cancelled'
+  wallet_attempted: boolean
   amount_a9_raw: number
   amount_a9: string
   network: string
@@ -67,6 +70,19 @@ export interface A9PaymentView {
   expires_at: string
   created_at: string
   paid_at?: string
+}
+
+export interface A9CheckoutInfo {
+  enabled: boolean
+  network?: string
+  token_symbol?: string
+  token_decimals?: number
+  cny_per_a9?: string
+  round_increment_raw?: number
+  min_amount?: number
+  max_amount?: number
+  daily_limit?: number
+  requires_bound_wallet: boolean
 }
 
 export interface A9PreparedPayment {
@@ -86,7 +102,7 @@ export const a9API = {
     return apiClient.post<A9Challenge>('/auth/a9/challenge', {})
   },
   verify(data: A9VerifyPayload) {
-    return apiClient.post<AuthResponse>('/auth/a9/verify', data)
+    return apiClient.post<LoginResponse>('/auth/a9/verify', data)
   },
   bindChallenge() {
     return apiClient.post<A9Challenge>('/auth/a9/bind/challenge', {})
@@ -106,6 +122,9 @@ export const a9API = {
   getPayment(id: number) {
     return apiClient.get<A9PaymentView>(`/shop/a9-payments/${id}`)
   },
+  getPaymentForOrder(orderId: number) {
+    return apiClient.get<A9PaymentView>(`/payment/orders/${orderId}/a9-payment`)
+  },
 }
 
 /** Formats A9 atomic units (9 decimals) without floating point loss. */
@@ -115,4 +134,36 @@ export function formatA9Raw(raw: number | string | null | undefined): string {
   const whole = Math.floor(n / 1_000_000_000)
   const frac = String(Math.round(n - whole * 1_000_000_000)).padStart(9, '0').replace(/0+$/, '')
   return frac ? `${whole.toLocaleString('en-US')}.${frac}` : whole.toLocaleString('en-US')
+}
+
+function parsePositiveDecimal(value: string): { numerator: bigint; scale: number } | null {
+  const normalized = String(value || '').trim()
+  if (!/^\d+(?:\.\d+)?$/.test(normalized)) return null
+  const [whole, fraction = ''] = normalized.split('.')
+  const numerator = BigInt(`${whole}${fraction}`)
+  if (numerator <= 0n) return null
+  return { numerator, scale: fraction.length }
+}
+
+/**
+ * Mirrors backend computeA9PriceRaw for a CNY-minor amount: convert at the
+ * admin anchor (CNY per 1 A9), then round the A9 raw unit count up to the
+ * configured increment. Returns 0 for invalid/out-of-range inputs.
+ */
+export function computeA9RawFromCNY(
+  cnyMinor: number,
+  cnyPerA9: string | number | null | undefined,
+  roundIncrementRaw: number | null | undefined,
+): number {
+  if (!Number.isSafeInteger(cnyMinor) || cnyMinor <= 0) return 0
+  if (!Number.isSafeInteger(roundIncrementRaw) || Number(roundIncrementRaw) <= 0) return 0
+  const rate = parsePositiveDecimal(String(cnyPerA9 ?? ''))
+  if (!rate) return 0
+  const increment = BigInt(Number(roundIncrementRaw))
+  const numerator = BigInt(cnyMinor) * 10_000_000n * (10n ** BigInt(rate.scale))
+  const denominator = rate.numerator * increment
+  const units = (numerator + denominator - 1n) / denominator
+  const raw = units * increment
+  if (raw <= 0n || raw > 9_000_000_000_000_000n) return 0
+  return Number(raw)
 }

@@ -131,3 +131,39 @@ describe('OrderSheet 返点余额抵扣', () => {
     expect(wrapper.find('.sheet__submit').text()).toContain('去支付 ¥100.00')
   })
 })
+
+describe('OrderSheet A9 入口', () => {
+  beforeEach(() => {
+    auth.value = true
+  })
+
+  const a9Product = {
+    ...(product as Record<string, unknown>),
+    price_a9_available: true,
+    price_a9_raw: 1_000_000_000_000,
+  } as never
+
+  it('展示 A9 定价并派发进入商城 A9 结算的事件', async () => {
+    const wrapper = await openSheet({ product: a9Product })
+    const block = wrapper.find('[data-testid="order-sheet-a9"]')
+    expect(block.exists()).toBe(true)
+    expect(block.text()).toContain('1,000 A9')
+    expect(block.text()).toContain('使用 A9 支付')
+    await wrapper.find('[data-testid="order-sheet-a9-btn"]').trigger('click')
+    expect(wrapper.emitted('a9Checkout')).toHaveLength(1)
+  })
+
+  it('访客看到登录后使用 A9 的提示，且不改变普通支付提交', async () => {
+    auth.value = false
+    const wrapper = await openSheet({ product: a9Product })
+    expect(wrapper.find('[data-testid="order-sheet-a9"]').text()).toContain('登录后使用 A9 支付')
+    await wrapper.find('[data-testid="order-sheet-a9-btn"]').trigger('click')
+    expect(wrapper.emitted('a9Checkout')).toHaveLength(1)
+    expect(wrapper.emitted('submit')).toBeUndefined()
+  })
+
+  it('A9 不可用时不展示 A9 入口', async () => {
+    const wrapper = await openSheet({})
+    expect(wrapper.find('[data-testid="order-sheet-a9"]').exists()).toBe(false)
+  })
+})
