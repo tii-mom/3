@@ -740,6 +740,29 @@ describe('A9 checkout visibility', () => {
     },
   )
 
+  it.each(['success', 'failure'])('clears A9 when a wallet lookup crosses sessions on %s', async result => {
+    setSessionAccessToken(sessionToken(31, 'first', 1))
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods: channels, a9: enabled }))
+    const wallet = vi.spyOn(a9API, 'wallet').mockImplementation(async () => {
+      setSessionAccessToken(sessionToken(31, 'second', 2), true)
+      if (result === 'failure') throw new Error('wallet unavailable')
+      return { data: { bound: true, wallet: { network: 'mainnet', wallet_address: 'stale-wallet' } } } as any
+    })
+    const wrapper = mountCheckout()
+    try {
+      await flushPromises()
+      expect(wallet).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('[data-channel=a9]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('stale-wallet')
+      expect(wrapper.find('[data-channel=wxpay]').exists()).toBe(true)
+      expect(wrapper.find('[data-channel=alipay]').exists()).toBe(true)
+      expect(createOrder).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      wallet.mockRestore()
+    }
+  })
+
   it.each(['missing flag', 'disabled', 'missing method', 'stale response'])(
     'keeps other methods and never queries a wallet when %s', async mode => {
       const wallet = vi.spyOn(a9API, 'wallet').mockRejectedValue(new Error('unexpected wallet lookup'))

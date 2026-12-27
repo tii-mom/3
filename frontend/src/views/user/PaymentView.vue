@@ -899,10 +899,14 @@ async function loadA9Wallet() {
   const sameSession = captureCheckoutReadSession(user.value?.id)
   try {
     const res = (await a9API.wallet()).data
-    if (!sameSession() || !a9Info.value) return
-    a9Wallet.value = res.bound ? (res.wallet || null) : null
+    if (sameSession() && a9Info.value) {
+      a9Wallet.value = res.bound ? (res.wallet || null) : null
+    }
   } catch {
     a9Wallet.value = null
+  } finally {
+    // A different login invalidates the checkout itself, even on a failed read.
+    if (!sameSession()) clearAccountCheckout()
   }
 }
 
