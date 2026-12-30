@@ -59,6 +59,7 @@
             </div>
             <div v-if="enabledMethods.length >= 1" class="card p-6">
               <PaymentMethodSelector
+                :locked="submitting"
                 :methods="methodOptions"
                 :selected="selectedMethod"
                 @select="selectedMethod = $event"
@@ -174,6 +175,7 @@
               </div>
               <div v-if="enabledMethods.length >= 1" class="card p-6">
                 <PaymentMethodSelector
+                  :locked="submitting"
                   :methods="subMethodOptions"
                   :selected="selectedMethod"
                   @select="selectedMethod = $event"
@@ -285,6 +287,7 @@
     <A9PaymentDialog
       :show="a9Dialog.open"
       :invoice="a9Dialog.invoice"
+      :take-handoff="takeHandoff"
       @close="closeA9Dialog"
       @paid="handleA9Paid"
     />
@@ -349,7 +352,7 @@ import {
 import { platformAccentBarClass, platformBadgeLightClass, platformBadgeClass, platformTextClass, platformLabel } from '@/utils/platformColors'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
-import { a9OrderError, matchesOrder, walletMatches } from '@/components/shop/a9PaymentSafety'
+import { a9OrderError, checkoutLimitKey, matchesOrder, newWalletHandoff, walletMatches } from '@/components/shop/a9PaymentSafety'
 import { captureCheckoutReadSession, capturePaymentSession } from '@/api/authSession'
 import A9PaymentDialog from '@/components/shop/A9PaymentDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -396,6 +399,7 @@ const previewImage = ref('')
 
 const paymentPhase = ref<'select' | 'paying'>('select')
 const a9Wallet = ref<A9WalletBinding | null>(null)
+const takeHandoff = ref<ReturnType<typeof newWalletHandoff>>()
 const a9Dialog = reactive<{ open: boolean; invoice: A9PaymentView | null }>({ open: false, invoice: null })
 // Guard this view even when the create response is lost.
 // PostgreSQL enforces the rule across tabs and reloads.
@@ -602,6 +606,7 @@ const isA9Selected = computed(() => selectedMethod.value === 'a9' && !!a9Info.va
 function clearAccountCheckout() {
   checkout.value.a9 = undefined
   a9Wallet.value = null
+  takeHandoff.value = undefined
   a9Dialog.open = false
   a9Dialog.invoice = null
   unresolvedA9 = ''
@@ -936,6 +941,7 @@ function handleA9Paid(invoice: A9PaymentView) {
 function closeA9Dialog() {
   const wasPaid = a9Paid.value
   const orderType = a9PaidOrderType.value
+  takeHandoff.value = undefined
   a9Dialog.open = false
   if (!wasPaid) return
   unresolvedA9 = ''
@@ -961,6 +967,8 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
   errorHintMessage.value = ''
   const requestType = normalizeVisibleMethod(options.paymentType || selectedMethod.value) || options.paymentType || selectedMethod.value
   const a9Session = requestType === 'a9' ? capturePaymentSession() : null
+  const quotedRaw = a9Session ? a9RawFromCNY(orderType === 'subscription' ? subTotalAmount.value : totalAmount.value) : 0
+  const initialTab = activeTab.value
   const intent = orderType + '/' + (planId ?? orderAmount)
   try {
     if (a9Session) {
@@ -1004,6 +1012,10 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
       }
       a9Paid.value = false
       a9PaidOrderType.value = orderType
+      const sameSelection = !options.isResume && isA9Selected.value && initialTab === activeTab.value &&
+        (orderType === 'subscription' ? selectedPlan.value?.id === planId : validAmount.value === orderAmount)
+      takeHandoff.value = sameSelection ? newWalletHandoff(invoice, quotedRaw, a9Session) : undefined
+      if (invoice.amount_a9_raw !== quotedRaw) appStore.showError(t('payment.quoteChanged'))
       a9Dialog.invoice = invoice
       a9Dialog.open = true
       return
@@ -1134,14 +1146,15 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
   } catch (err: unknown) {
     const apiErr = err as Record<string, unknown>
-    if (a9Session) {
+    const limit = checkoutLimitKey(err)
+    if (limit) {
+      if (a9Session) unresolvedA9 = ''
+      errorMessage.value = t(limit)
+    } else if (a9Session) {
       errorMessage.value = a9OrderError(err)
     } else if (apiErr.reason === 'TOO_MANY_PENDING') {
       const metadata = apiErr.metadata as Record<string, unknown> | undefined
       errorMessage.value = t('payment.errors.tooManyPending', { max: metadata?.max || '' })
-      errorHintMessage.value = ''
-    } else if (apiErr.reason === 'CANCEL_RATE_LIMITED') {
-      errorMessage.value = t('payment.errors.cancelRateLimited')
       errorHintMessage.value = ''
     } else if (await attemptMobileQrFallback(err, {
       orderAmount,

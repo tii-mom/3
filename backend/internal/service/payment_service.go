@@ -71,6 +71,7 @@ func generateRandomString(n int) string {
 }
 
 type CreateOrderRequest struct {
+	guestCheckout   bool // server-only, guests share an internal billing account
 	UserID          int64
 	Amount          float64
 	PaymentType     string

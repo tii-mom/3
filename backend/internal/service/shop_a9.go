@@ -398,6 +398,9 @@ func (s *ShopService) createA9PaymentOrder(ctx context.Context, userID, productI
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := guardCheckout(ctx, tx, userID); err != nil {
+		return nil, err
+	}
 	if err = lockA9Intent(ctx, tx, userID, "shop", productID); err != nil {
 		return nil, err
 	}

@@ -664,7 +664,7 @@ describe('A9 checkout visibility', () => {
     global: { stubs: {
       AppLayout: { template: '<div><slot /></div>' },
       PaymentMethodSelector: {
-        props: ['methods', 'selected'],
+        props: ['methods', 'selected', 'locked'],
         emits: ['select'],
         template: `<button v-for="m in methods" :key="m.type" :data-channel="m.type" @click="$emit('select', m.type)" />`,
       },
@@ -862,7 +862,7 @@ describe('A9 checkout recovery', () => {
         global: { stubs: {
           AppLayout: { template: '<div><slot /></div>' },
           AmountInput: { template: `<button data-amount @click="$emit('update:modelValue', 10)" />` },
-          A9PaymentDialog: { props: ['show'], template: `<button v-if="show" data-dismiss @click="$emit('close')" />` },
+          A9PaymentDialog: { props: ['show', 'takeHandoff'], template: `<button v-if="show" :data-auto="!!takeHandoff" data-dismiss @click="$emit('close')" />` },
           Teleport: true, Transition: false,
         } },
       })
@@ -874,6 +874,7 @@ describe('A9 checkout recovery', () => {
         await flushPromises()
         expect(createOrder).toHaveBeenCalledTimes(1)
         if (mode === 'same pending order') {
+          expect(wrapper.get('[data-dismiss]').attributes('data-auto')).toBe('true')
           await wrapper.get('[data-dismiss]').trigger('click')
           expect(wrapper.get('[data-testid="reopen-a9-payment"]').text()).toContain('查询')
         } else {
@@ -885,6 +886,7 @@ describe('A9 checkout recovery', () => {
         await flushPromises()
         expect(createOrder).toHaveBeenCalledTimes(1)
         expect(wrapper.find('[data-dismiss]').exists()).toBe(mode === 'same pending order')
+        if (mode === 'same pending order') expect(wrapper.get('[data-dismiss]').attributes('data-auto')).toBe('false')
       } finally {
         wallet.mockRestore()
         wrapper.unmount()

@@ -113,6 +113,9 @@ func (s *PaymentService) CreateA9Order(ctx context.Context, req CreateOrderReque
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := guardCheckout(ctx, tx, req.UserID); err != nil {
+		return nil, err
+	}
 	target := cnyMinor
 	if plan != nil {
 		target = plan.ID
