@@ -52,7 +52,7 @@
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ selectedOrder.out_trade_no }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.status') }}</p><OrderStatusBadge :status="selectedOrder.status" /></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.amount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ creditedAmountSymbol }}{{ selectedOrder.amount.toFixed(2) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orderTotal') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol(selectedOrder) }}{{ selectedOrder.pay_amount.toFixed(2) }}</p></div>
+          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orderTotal') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ selectedOrder.payment_type === 'a9' ? (selectedOrder.a9_amount_raw ? formatA9Raw(selectedOrder.a9_amount_raw) + ' A9' : 'A9 · 数量待核对') : paymentAmountSymbol(selectedOrder) + selectedOrder.pay_amount.toFixed(2) }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.paymentMethod') }}</p><p class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"><PaymentMethodMark class="h-5 w-5" :type="selectedOrder.payment_type" />{{ t('payment.methods.' + selectedOrder.payment_type, selectedOrder.payment_type) }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.admin.feeRate') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ selectedOrder.fee_rate }}%</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.createdAt') }}</p><p class="text-sm text-gray-700 dark:text-gray-300">{{ formatDateTime(selectedOrder.created_at) }}</p></div>
@@ -79,6 +79,19 @@
             </div>
           </div>
         </div>
+        <section v-if="guard" data-testid="checkout-guard" class="rounded-xl border border-gray-200 p-4 text-sm dark:border-dark-600">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="font-semibold">账号短时下单限制</h4>
+            <button type="button" class="btn-secondary px-3 py-2 text-xs" @click="showOrderDetail(selectedOrder)">刷新</button>
+          </div>
+          <div v-for="item in guardRows" :key="item.label" class="mt-3 flex flex-wrap justify-between gap-2">
+            <span>{{ item.label }} · {{ item.rule.count }} / {{ item.rule.limit }}</span>
+            <strong v-if="item.rule.until" class="text-amber-700 dark:text-amber-300">已限制 · 预计 {{ formatDateTime(item.rule.until) }} 恢复</strong>
+            <span v-else class="text-gray-500 dark:text-gray-400">未触发</span>
+          </div>
+          <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">查询于 {{ formatDateTime(guard.at) }}。各项均解除后可重试，其他渠道和长期限制仍适用。</p>
+        </section>
+        <p v-else class="text-xs text-gray-500 dark:text-gray-400">短时风控数据暂不可用或不适用。</p>
         <!-- Audit Logs -->
         <div v-if="orderAuditLogs.length > 0" class="border-t border-gray-200 pt-4 dark:border-dark-600">
           <p class="mb-2 text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('payment.admin.auditLogs') }}</p>
@@ -102,6 +115,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { formatA9Raw } from '@/api/a9'
 import { useAppStore } from '@/stores/app'
 import { adminPaymentAPI } from '@/api/admin/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
@@ -196,13 +210,26 @@ const orderTypeFilterOptions = computed(() => [
   { value: 'shop', label: t('payment.admin.shopOrder') },
 ])
 
+interface WindowStats { count: number; limit: number; seconds: number; until?: string }
+interface GuardStats { at: string; cancel: WindowStats; pending: WindowStats }
+const guard = ref<GuardStats>()
+const guardRows = computed(() => guard.value ? [
+  { label: `近${guard.value.cancel.seconds / 60}分钟本人取消`, rule: guard.value.cancel },
+  { label: `近${guard.value.pending.seconds}秒新增待付`, rule: guard.value.pending },
+] : [])
+let detailVersion = 0
+
 async function showOrderDetail(order: PaymentOrder) {
+  const request = ++detailVersion
+  guard.value = undefined
   selectedOrder.value = order
   orderAuditLogs.value = []
   showDetailDialog.value = true
   try {
     const res = await adminPaymentAPI.getOrder(order.id)
     const data = res.data as unknown as Record<string, unknown>
+    if (request !== detailVersion || !showDetailDialog.value) return
+    guard.value = data.checkout_guard as GuardStats | undefined
     if (data.order) selectedOrder.value = data.order as PaymentOrder
     orderAuditLogs.value = ((data.auditLogs || data.audit_logs || []) as unknown) as AuditLog[]
   } catch (_err: unknown) { /* keep cached order data */ }

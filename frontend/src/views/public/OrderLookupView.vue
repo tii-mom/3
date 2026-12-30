@@ -6,10 +6,10 @@ import {
   publicShopAPI,
   findGuestOrder,
   formatCNY,
-  FULFILLMENT_LABELS,
   type GuestOrderLookup
 } from '@/api/publicShop'
 import { useClipboard } from '@/composables/useClipboard'
+import { deliveryProgress } from '@/components/shop/delivery'
 import DeliveryForm from '@/components/shop/DeliveryForm.vue'
 
 const route = useRoute()
@@ -53,14 +53,14 @@ const statusTone = computed(() => {
 })
 
 const fulfilmentLabel = computed(() => {
-  const labels: Record<string, string> = { pending: '待处理', fulfilled: '已交付', failed: '处理失败' }
-  return labels[order.value?.fulfillment_status || ''] || '-'
+  const item = order.value
+  if (!item) return '—'
+  return deliveryProgress(item.status, item.fulfillment_status, item.snapshot_product_type, item.snapshot_fulfillment_mode, item.delivery_submitted) || '—'
 })
 
 const canEditDelivery = computed(() => {
   if (!order.value) return false
-  if (order.value.status === 'cancelled' || order.value.status === 'refunded') return false
-  return order.value.status !== 'pending'
+  return order.value.status === 'paid' && order.value.snapshot_product_type !== 'platform_usd_balance' && order.value.fulfillment_status !== 'fulfilled'
 })
 
 onMounted(() => {
@@ -119,7 +119,12 @@ function copyQQ() {
       <section class="lk-head">
         <span class="lk-eyebrow">ORDER LOOKUP / 订单查询</span>
         <h1>查看订单进度</h1>
-        <p>输入订单号和下单时填写的联系方式，查看进度并补交所需信息。订单号在支付完成页和下单后的提示里都能找到。</p>
+        <nav class="lk-choices" aria-label="登录查单">
+          <RouterLink to="/shop?view=orders"><b>商城订单 ↗</b><span>TON 钱包 / 账号登录购买</span></RouterLink>
+          <RouterLink to="/orders"><b>充值与订阅 ↗</b><span>余额到账与套餐开通</span></RouterLink>
+        </nav>
+        <h2 class="text-lg font-semibold">游客查单</h2>
+        <p>用订单号和下单时填写的联系方式查询，无需登录。</p>
       </section>
 
       <form class="lk-card lk-search" :aria-busy="loading" @submit.prevent="!loading && search()">
@@ -152,7 +157,7 @@ function copyQQ() {
           <div class="lk-order__status">
             <span class="lk-status" :class="`lk-status--${statusTone}`">{{ statusLabel }}</span>
             <span class="lk-status lk-status--muted">
-              {{ FULFILLMENT_LABELS[order.snapshot_fulfillment_mode] }} · {{ fulfilmentLabel }}
+              {{ fulfilmentLabel }}
             </span>
           </div>
         </header>
@@ -184,14 +189,14 @@ function copyQQ() {
         <div v-if="order.delivery_submitted" class="lk-note lk-note--ok">
           <p class="lk-note__title">资料已提交</p>
           <p class="lk-note__body">
-            {{ order.delivery_hint ? `已收到：${order.delivery_hint}` : '管理员正在处理，请稍候' }}
-            如信息填错，可以在下方重新提交。
+            {{ order.delivery_hint ? `已收到：${order.delivery_hint}` : '已收到交付资料' }}
+            <template v-if="canEditDelivery">如信息填错，可以在下方重新提交。</template>
           </p>
         </div>
 
         <div v-if="order.status === 'pending'" class="lk-note lk-note--warn">
           <p class="lk-note__title">订单尚未支付</p>
-          <p class="lk-note__body">支付完成后才能提交充值所需的信息。</p>
+          <p class="lk-note__body">付款后请查看交付进度，已付款请勿重复下单。</p>
         </div>
 
         <div v-else-if="canEditDelivery" class="lk-deliver">
@@ -328,4 +333,9 @@ function copyQQ() {
   .lk-field { min-width: 0; }
   .lk-main { padding-top: 28px; }
 }
+.lk-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 22px 0 28px; }
+.lk-choices a { display: grid; gap: 5px; border: 1px solid var(--ui-line); border-radius: 14px; padding: 15px; font-size: 15px; }
+.lk-choices a:hover, .lk-choices a:focus-visible { color: var(--ui-link); border-color: currentColor; background: var(--ui-brand-soft); }
+.lk-choices span { font-size: 12px; color: var(--ui-muted); }
+@media (max-width: 420px) { .lk-choices { grid-template-columns: 1fr; gap: 8px; } .lk-choices a { display: flex; align-items: center; justify-content: space-between; padding: 12px; } }
 </style>

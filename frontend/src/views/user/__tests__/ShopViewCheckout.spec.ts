@@ -5,6 +5,7 @@ import { prepare } from '@/components/shop/__tests__/preparedPayment'
 import type { A9PaymentView } from '@/api/a9'
 import ShopView from '../ShopView.vue'
 
+const route = vi.hoisted(() => ({ query: {} as Record<string, string> }))
 const api = vi.hoisted(() => ({
   createOrder: vi.fn(), myOrders: vi.fn(), walletBalance: vi.fn(), wallet: vi.fn(),
   listProducts: vi.fn(), listBanners: vi.fn(), cancelOrder: vi.fn(),
@@ -15,7 +16,7 @@ const api = vi.hoisted(() => ({
 vi.mock('vue-i18n', async importOriginal => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/composables/useA9TonConnect', () => api)
 vi.mock('@/stores', () => ({ useAppStore: () => api }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({}) }))
+vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({}) }))
 vi.mock('@/api/shop', () => ({ shopAPI: api, resolveShopAssetUrl: () => '' }))
 vi.mock('@/api/publicShop', () => ({ publicShopAPI: { listCategories: async () => ({ data: [] }) } }))
 vi.mock('@/api/payment', () => ({ paymentAPI: api }))
@@ -43,7 +44,7 @@ async function openShop(realDialog = false) {
   const view = shallowMount(ShopView, {
     global: {
       stubs: {
-        PaymentMethodSelector: false, PaymentMethodMark: false,
+        RouterLink: true, PaymentMethodSelector: false, PaymentMethodMark: false,
         AppLayout: { template: '<main><slot /></main>' },
         BaseDialog: { props: ['show'], template: '<div v-if="show" class="dialog"><slot /><slot name="footer" /></div>' },
         PlanCard: { props: ['product'], emits: ['select'], template: '<button id="buy" @click="$emit(\'select\', product)">buy</button>' },
@@ -59,6 +60,7 @@ async function openShop(realDialog = false) {
 }
 beforeEach(() => {
   vi.resetAllMocks()
+  route.query = {}
   setSessionAccessToken('fixture')
   api.listBanners.mockResolvedValue({ data: [] })
   api.listProducts.mockResolvedValue({ data: [product] })
@@ -215,5 +217,35 @@ describe('ShopView checkout', () => {
     expect(v.find('#payment').exists()).toBe(false)
     expect(api.walletBalance).toHaveBeenCalledTimes(2)
     v.unmount()
+  })
+})
+
+describe('wallet return and lookup', () => {
+  it('returns to the chosen item even with full rebate available and waits for confirmation', async () => {
+    route.query = { product: '21', method: 'a9', buy: '1' }
+    api.walletBalance.mockResolvedValue({ data: { enabled: true, available_cny_minor: 10000 } })
+    const view = await openShop()
+    expect(view.get(confirm).text()).toContain('2 A9')
+    expect(view.get('.dialog').text()).not.toContain('¥')
+    expect(api.createOrder).not.toHaveBeenCalled()
+    expect(api.sendA9WalletTransaction).not.toHaveBeenCalled()
+    view.unmount()
+  })
+  it('does not silently substitute another tender after a quote is withdrawn', async () => {
+    api.listProducts.mockResolvedValue({ data: [{ ...product, price_a9_available: false }] })
+    route.query = { product: '21', method: 'a9', buy: '1' }
+    const view = await openShop()
+    expect(view.find(confirm).exists()).toBe(false)
+    expect(api.createOrder).not.toHaveBeenCalled()
+    view.unmount()
+  })
+  it('allows retrieval beyond ten orders without opening payment', async () => {
+    route.query = { view: 'orders' }
+    api.myOrders.mockResolvedValue({ data: { items: [order], total: 11 } })
+    const view = await openShop()
+    await view.findAll('button').find(b => b.text() === '下一页')!.trigger('click')
+    expect(api.myOrders).toHaveBeenLastCalledWith({ page: 2, page_size: 10 })
+    expect(api.createOrder).not.toHaveBeenCalled()
+    view.unmount()
   })
 })

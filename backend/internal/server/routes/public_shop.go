@@ -17,6 +17,7 @@ func RegisterPublicShopRoutes(v1 *gin.RouterGroup, publicShopHandler *handler.Pu
 		public.GET("/products", publicShopHandler.ListProducts)
 		public.GET("/banners", publicShopHandler.ListBanners)
 		public.GET("/payment-methods", publicShopHandler.ListPaymentMethods)
+		public.GET("/usd-reference", publicShopHandler.USDReference)
 		public.POST("/orders", publicShopHandler.CreateOrder)
 		public.POST("/orders/delivery", publicShopHandler.SubmitDelivery)
 		public.GET("/orders/lookup", publicShopHandler.LookupOrder)

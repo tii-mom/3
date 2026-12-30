@@ -77,6 +77,7 @@ export interface GuestOrderLookup {
   snapshot_description: string
   snapshot_image_url: string
   snapshot_price_cny_minor: number
+  snapshot_product_type?: string
   snapshot_fulfillment_mode: FulfillmentMode
   fulfillment_note: string
   delivery_hint?: string

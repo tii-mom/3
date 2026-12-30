@@ -12,6 +12,7 @@ import (
 // PublicShopHandler 承载官网首页的免登录直充链路。
 // 与需要登录的 ShopHandler 分离，避免公开路由意外获得用户态权限。
 type PublicShopHandler struct {
+	fx            shopFXCache
 	shopService   *service.ShopService
 	configService *service.PaymentConfigService
 }

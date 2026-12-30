@@ -131,14 +131,20 @@
       </section>
 
       <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-dark-700 dark:bg-dark-900">
-        <div class="mb-4 flex items-center justify-between">
+        <div id="shop-orders" class="mb-4 flex scroll-mt-24 flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-bold text-gray-950 dark:text-white">我的商城订单</h2>
-          <button class="btn-secondary rounded-xl px-3 py-2 text-sm" @click="loadOrders">刷新</button>
+          <div class="flex items-center gap-4 text-sm">
+            <RouterLink to="/order">游客查单</RouterLink>
+            <RouterLink to="/orders">充值与订阅</RouterLink>
+            <button class="btn-secondary rounded-xl px-3 py-2 text-sm" :disabled="ordersBusy" @click="loadOrders()">刷新</button>
+          </div>
         </div>
-        <div v-if="orders.some(order => order.status === 'paid' && order.fulfillment_status === 'pending')" class="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
+        <div v-if="orders.some(order => order.status === 'paid' && order.fulfillment_status === 'pending' && order.snapshot_product_type === 'virtual')" class="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
           你有待发货的商城订单，管理员处理后会在这里显示发货内容。
         </div>
-        <div v-if="orders.length === 0" class="py-6 text-center text-sm text-gray-500 dark:text-gray-400">暂无商城订单</div>
+        <p v-if="ordersError" role="alert" class="py-4 text-sm">订单加载失败，请刷新查询，勿重复下单。</p>
+        <p v-else-if="ordersBusy && !orders.length" class="py-4 text-sm">正在查询商城订单…</p>
+        <div v-else-if="orders.length === 0" class="py-6 text-center text-sm text-gray-500 dark:text-gray-400">暂无商城订单</div>
         <div v-else class="divide-y divide-gray-100 dark:divide-dark-700">
           <div v-for="order in orders" :key="order.id" class="flex flex-col gap-3 py-4">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -158,12 +164,12 @@
               </div>
               <div class="flex items-center gap-3 sm:justify-end">
                 <div class="text-right">
-                  <div class="text-sm font-bold text-gray-950 dark:text-white">¥{{ formatMoney(order.snapshot_price_cny_minor) }}</div>
+                  <div v-if="!order.a9_payment" class="text-sm font-bold text-gray-950 dark:text-white">¥{{ formatMoney(order.snapshot_price_cny_minor) }}</div>
                   <div v-if="order.wallet_applied_cny_minor > 0" class="text-xs text-primary-600 dark:text-primary-300">
                     返点抵扣 ¥{{ formatMoney(order.wallet_applied_cny_minor) }}<template v-if="order.payable_cny_minor > 0"> · 实付 ¥{{ formatMoney(order.payable_cny_minor) }}</template>
                   </div>
                   <div v-if="order.a9_payment" class="mt-0.5 text-xs font-semibold text-primary-600 dark:text-primary-300">
-                    A9 {{ formatA9Raw(order.a9_payment.amount_a9_raw) }} · {{ a9StatusLabel(order.a9_payment.status) }}
+                    {{ formatA9Raw(order.a9_payment.amount_a9_raw) }} A9 · {{ order.a9_payment.status === 'pending' && order.a9_payment.wallet_attempted ? '待核对链上结果，请勿重付' : a9StatusLabel(order.a9_payment.status) }}
                   </div>
                 </div>
                 <button
@@ -196,6 +202,11 @@
           </div>
         </div>
 
+        <nav v-if="orderPages > 1" aria-label="商城订单翻页" class="mt-4 flex items-center justify-center gap-4 text-sm">
+          <button class="btn-secondary px-3 py-2" :disabled="ordersBusy || orderPage <= 1" @click="loadOrders(orderPage - 1)">上一页</button>
+          <span aria-live="polite">{{ orderPage }} / {{ orderPages }}</span>
+          <button class="btn-secondary px-3 py-2" :disabled="ordersBusy || orderPage >= orderPages" @click="loadOrders(orderPage + 1)">下一页</button>
+        </nav>
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4 dark:border-dark-700">
           <p class="text-xs text-gray-500 dark:text-gray-400">在官网首页以免登录方式下过单？输入订单号和联系方式即可归入这里统一管理。</p>
           <button type="button" class="rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 transition hover:border-primary-200 hover:text-primary-600 dark:border-dark-600 dark:text-gray-300" @click="claimDialog.open = true">
@@ -248,7 +259,9 @@
             <div class="min-w-0 flex-1">
               <div class="truncate font-semibold text-gray-950 dark:text-white">{{ checkoutProduct.name }}</div>
               <div class="mt-1 text-sm tabular-nums text-gray-600 dark:text-gray-300">
-                {{ checkoutIsA9 ? '人民币参考价 ' : '' }}¥{{ formatMoney(checkoutPriceMinor) }}
+                {{ deliveryMethod(checkoutProduct.product_type, checkoutProduct.fulfillment_mode) }}
+                <div v-if="checkoutIsA9"><UsdReference :minor="checkoutPriceMinor" detail /></div>
+                <template v-else> · ¥{{ formatMoney(checkoutPriceMinor) }}</template>
               </div>
             </div>
           </div>
@@ -340,10 +353,11 @@
       <A9PaymentDialog
         :show="a9Dialog.open"
         :invoice="a9Dialog.invoice"
+        :reference-minor="referenceMinor"
         :take-handoff="takeHandoff"
         @close="a9Dialog.open = false; takeHandoff = undefined"
         @paid="onA9Paid"
-        @refresh="loadOrders"
+        @refresh="loadOrders()"
       />
 
       <BaseDialog :show="payDialog.open" title="请完成支付" width="narrow" @close="closePayDialog">
@@ -383,6 +397,8 @@ import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import DeliveryForm from '@/components/shop/DeliveryForm.vue'
 import { a9OrderError, checkoutLimitKey, matchesOrder, newWalletHandoff, walletMatches } from '@/components/shop/a9PaymentSafety'
 import { capturePaymentSession } from '@/api/authSession'
+import UsdReference from '@/components/shop/UsdReference.vue'
+import { deliveryProgress, deliveryMethod } from '@/components/shop/delivery'
 import A9PaymentDialog from '@/components/shop/A9PaymentDialog.vue'
 import { a9API, formatA9Raw, type A9PaymentView, type A9WalletBinding } from '@/api/a9'
 import { useA9WalletAuth } from '@/composables/useA9WalletAuth'
@@ -420,6 +436,7 @@ const payDialog = reactive({
 const a9Wallet = ref<A9WalletBinding | null>(null)
 const unresolvedA9Products = new Set<number>()
 const takeHandoff = ref<ReturnType<typeof newWalletHandoff>>()
+const referenceMinor = ref(0)
 const a9Dialog = reactive<{ open: boolean; invoice: A9PaymentView | null }>({ open: false, invoice: null })
 const { busy: a9Binding, bindWallet } = useA9WalletAuth()
 
@@ -466,7 +483,7 @@ const deliveryDialog = reactive<{ open: boolean; order: ShopOrder | null }>({ op
 
 function needsDelivery(order: ShopOrder): boolean {
   const mode = order.snapshot_fulfillment_mode || 'manual'
-  return mode !== 'manual' && order.status !== 'cancelled' && order.status !== 'refunded'
+  return mode !== 'manual' && order.snapshot_product_type !== 'platform_usd_balance' && ['pending', 'paid'].includes(order.status) && order.fulfillment_status !== 'fulfilled'
 }
 
 function deliverySubmitted(order: ShopOrder): boolean {
@@ -540,7 +557,7 @@ function paymentLabel(method: string): string {
 }
 
 function a9StatusLabel(status?: string): string {
-  const labels: Record<string, string> = { pending: '等待 A9 支付', paid: 'A9 已支付', expired: 'A9 支付已过期', review: 'A9 支付待人工核对', cancelled: 'A9 支付已取消' }
+  const labels: Record<string, string> = { pending: '等待 A9 支付', paid: '链上已确认', expired: 'A9 支付已过期', review: 'A9 支付待人工核对', cancelled: 'A9 支付已取消' }
   return labels[status || ''] || status || ''
 }
 
@@ -560,9 +577,9 @@ function statusLabel(status: string): string {
 }
 
 function orderLabel(order: ShopOrder): string {
-  if (order.status === 'paid' && order.fulfillment_status === 'pending') return '待发货'
-  if (order.fulfillment_status === 'fulfilled' || order.status === 'fulfilled') return '已发货'
-  return statusLabel(order.status)
+  const stage = deliveryProgress(order.status, order.fulfillment_status, order.snapshot_product_type, order.snapshot_fulfillment_mode, deliverySubmitted(order))
+  if (order.status === 'pending') return (order.a9_payment ? '' : '待支付 · ') + stage
+  return stage || statusLabel(order.status)
 }
 
 function canCancelOrder(order: ShopOrder): boolean {
@@ -652,6 +669,11 @@ async function copyProductPromotionLink(product: ShopProduct) {
 }
 
 async function scrollToQueryProduct() {
+  if (route.query.view === 'orders') {
+    await nextTick()
+    document.getElementById('shop-orders')?.scrollIntoView?.({ block: 'start' })
+    return
+  }
   const raw = Array.isArray(route.query.product) ? route.query.product[0] : route.query.product
   const id = Number(raw)
   if (!Number.isFinite(id) || id <= 0) return
@@ -659,12 +681,18 @@ async function scrollToQueryProduct() {
   scrollToProduct(id)
   if (route.query.buy === '1') {
     const product = products.value.find(item => item.id === id)
-    if (product) {
-      openCheckout(product)
-      const method = Array.isArray(route.query.method) ? route.query.method[0] : route.query.method
-      if (method === 'a9' && checkoutDialog.open && checkoutMethodAvailable('a9')) {
-        checkoutDialog.method = 'a9'
-      }
+    if (!product || product.stock_quantity === 0) {
+      appStore.showToast('warning', '商品已下架或暂时缺货，请重新选择。', 4000)
+      return
+    }
+    if (route.query.method === 'a9' && (!product.price_a9_available || !product.price_a9_raw)) {
+      appStore.showToast('warning', '当前无法使用 A9，请重新选择支付方式。', 4000)
+      return
+    }
+    openCheckout(product)
+    if (route.query.method === 'a9' && checkoutDialog.open) {
+      checkoutDialog.useWallet = false
+      checkoutDialog.method = 'a9'
     }
   }
 }
@@ -687,12 +715,26 @@ async function loadCheckoutMethods() {
   }
 }
 
-async function loadOrders() {
+const orderPage = ref(1)
+const orderPages = ref(1)
+const ordersBusy = ref(false)
+const ordersError = ref(false)
+let lastQuery = 0
+
+async function loadOrders(page = orderPage.value) {
+  const query = ++lastQuery
+  ordersError.value = false
+  ordersBusy.value = true
   try {
-    const res = await shopAPI.myOrders({ page: 1, page_size: 10 })
+    const res = await shopAPI.myOrders({ page, page_size: 10 })
+    if (query !== lastQuery) return
+    orderPage.value = page
+    orderPages.value = res.data.pages || Math.ceil(res.data.total / 10) || 1
     orders.value = res.data.items || []
   } catch {
-    orders.value = []
+    if (query === lastQuery) ordersError.value = true
+  } finally {
+    if (query === lastQuery) ordersBusy.value = false
   }
 }
 
@@ -738,6 +780,7 @@ function continueA9Payment(order: ShopOrder) {
     appStore.showToast('error', 'A9 订单信息不一致，请联系客服核对。', 4000)
     return
   }
+  referenceMinor.value = 0
   a9Dialog.invoice = order.status === 'pending' ? order.a9_payment : { ...order.a9_payment, wallet_attempted: true }
   a9Dialog.open = true
 }
@@ -842,9 +885,10 @@ async function confirmCheckout() {
       takeHandoff.value = newWalletHandoff(invoice, quotedRaw, a9Session)
       if (invoice.amount_a9_raw !== quotedRaw) appStore.showToast('warning', t('payment.quoteChanged'), 5000)
       closeCheckout()
+      referenceMinor.value = invoice.amount_a9_raw === quotedRaw ? product.price_cny_minor : 0
       a9Dialog.invoice = invoice
       a9Dialog.open = true
-      await loadOrders()
+      await loadOrders(1)
       return
     }
     // 全额抵扣：没有外部支付环节，订单已进入交付，直接关抽屉刷新订单。

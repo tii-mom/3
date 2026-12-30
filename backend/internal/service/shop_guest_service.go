@@ -40,6 +40,7 @@ type CreateGuestOrderResult struct {
 
 // GuestOrderLookup 查单返回体，永不返回 delivery_payload 原文。
 type GuestOrderLookup struct {
+	SnapshotProductType   string  `json:"snapshot_product_type"`
 	OrderNo               string  `json:"order_no"`
 	Status                string  `json:"status"`
 	FulfillmentStatus     string  `json:"fulfillment_status"`
@@ -342,22 +343,22 @@ func (s *ShopService) LookupGuestOrder(ctx context.Context, orderNo string, cont
 	}
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, status, fulfillment_status, snapshot_name, snapshot_description, snapshot_image_url,
-       snapshot_price_cny_minor, COALESCE(snapshot_fulfillment_mode, 'manual'), fulfillment_note,
+       snapshot_price_cny_minor, snapshot_product_type, COALESCE(snapshot_fulfillment_mode, 'manual'), fulfillment_note,
        COALESCE(delivery_hint, ''), delivery_submitted_at, COALESCE(rental_duration, ''), created_at, paid_at
 FROM shop_orders
 WHERE tenant_id = 1 AND order_no = $1 AND guest_contact = $2`, orderNo, contact)
 	var (
-		id                   int64
-		status, fStatus      string
-		name, desc, imageURL string
-		priceMinor           int64
-		mode, note, hint     string
-		deliveryAt           sql.NullTime
-		rental               string
-		created              time.Time
-		paidAt               sql.NullTime
+		id                            int64
+		status, fStatus               string
+		name, desc, imageURL          string
+		priceMinor                    int64
+		mode, note, hint, productType string
+		deliveryAt                    sql.NullTime
+		rental                        string
+		created                       time.Time
+		paidAt                        sql.NullTime
 	)
-	if err := row.Scan(&id, &status, &fStatus, &name, &desc, &imageURL, &priceMinor, &mode, &note, &hint, &deliveryAt, &rental, &created, &paidAt); err != nil {
+	if err := row.Scan(&id, &status, &fStatus, &name, &desc, &imageURL, &priceMinor, &productType, &mode, &note, &hint, &deliveryAt, &rental, &created, &paidAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, infraerrors.NotFound("SHOP_ORDER_NOT_FOUND", "order not found, please check order number and contact")
 		}
@@ -372,6 +373,7 @@ WHERE tenant_id = 1 AND order_no = $1 AND guest_contact = $2`, orderNo, contact)
 		SnapshotImageURL:      imageURL,
 		SnapshotPriceCNYMinor: priceMinor,
 		SnapshotFulfillment:   mode,
+		SnapshotProductType:   productType,
 		FulfillmentNote:       note,
 		DeliveryHint:          hint,
 		DeliverySubmitted:     deliveryAt.Valid,

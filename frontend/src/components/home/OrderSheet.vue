@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores'
+import PaymentMethodMark from '@/components/payment/PaymentMethodMark.vue'
+import UsdReference from '@/components/shop/UsdReference.vue'
+import { deliveryMethod } from '@/components/shop/delivery'
 import { formatA9Raw } from '@/api/a9'
-import { formatCNY, FULFILLMENT_LABELS, deliveryRequirement, type PublicProduct } from '@/api/publicShop'
+import { formatCNY, deliveryRequirement, type PublicProduct } from '@/api/publicShop'
 import { resolveShopAssetUrl } from '@/api/shop'
 import type { GuestPaymentOption } from '@/composables/useGuestCheckout'
 
@@ -95,6 +98,7 @@ const canSubmit = computed(() =>
 )
 
 const deliveryNotice = computed(() => {
+  if (props.product?.product_type === 'platform_usd_balance') return '到账后自动发放至账户余额，可在商城订单中查看进度。'
   if (requirement.value.needsSession) {
     return '支付完成后，需要你粘贴 ChatGPT 登录凭证（Session）用于充值。我们不会索要账号密码。'
   }
@@ -140,11 +144,12 @@ function submit() {
 <template>
   <Transition name="sheet">
     <div v-if="open && product" class="sheet-root" @click.self="emit('close')">
-      <section class="sheet" role="dialog" aria-modal="true">
+      <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="checkout-name">
         <header class="sheet__head">
+          <img v-if="images.length" class="sheet__icon" :src="images[activeImage]" alt="">
           <div>
-            <p class="sheet__eyebrow">{{ FULFILLMENT_LABELS[product.fulfillment_mode] }}</p>
-            <h2 class="sheet__title">{{ product.name }}</h2>
+            <p class="sheet__eyebrow">{{ deliveryMethod(product.product_type, product.fulfillment_mode) }}</p>
+            <h2 id="checkout-name" class="sheet__title">{{ product.name }}</h2>
           </div>
           <button type="button" class="sheet__close" aria-label="关闭" @click="emit('close')">
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -153,25 +158,35 @@ function submit() {
           </button>
         </header>
 
-        <div v-if="images.length" class="sheet__gallery">
-          <img class="sheet__gallery-main" :src="images[activeImage]" :alt="product.name">
-          <div v-if="images.length > 1" class="sheet__thumbs">
-            <button
-              v-for="(url, index) in images"
-              :key="`${index}-${url}`"
-              type="button"
-              class="sheet__thumb"
-              :class="{ 'sheet__thumb--active': activeImage === index }"
-              :aria-label="`查看第 ${index + 1} 张图`"
-              @click="activeImage = index"
-            >
-              <img :src="url" alt="">
+        <div v-if="!fullyPaidByWallet || a9Available" class="sheet__field">
+          <span class="sheet__label">支付方式</span>
+          <div class="sheet__options">
+            <button v-for="method in methods" :key="method.value" type="button"
+              class="sheet__option" :class="{ 'is-chosen': paymentType === method.value }"
+              :disabled="submitting" :aria-pressed="paymentType === method.value"
+              @click="paymentType = method.value">
+              <PaymentMethodMark class="h-7 w-7" :type="method.value" />
+              <span><strong>{{ method.label }}</strong><small>{{ isLoggedIn ? '人民币支付' : '免登录购买' }}</small></span>
+              <b>¥{{ formatCNY(payableMinor) }}</b>
             </button>
+            <div v-if="a9Available" data-testid="order-sheet-a9">
+              <button class="sheet__option sheet__shortcut" type="button" :disabled="submitting"
+                data-testid="order-sheet-a9-btn" @click="emit('a9Checkout')">
+                <PaymentMethodMark class="h-7 w-7" type="a9" />
+                <span><strong>TON 钱包</strong><small>{{ isLoggedIn ? '使用 A9 支付' : '登录后使用 A9 支付' }}</small></span>
+                <span class="sheet__quote"><b>{{ formatA9Raw(product.price_a9_raw) }} A9</b>
+                  <UsdReference :minor="priceMinor" /></span>
+                <span aria-hidden="true">›</span>
+              </button>
+              <p class="sheet__hint">{{ isLoggedIn ? '进入商城确认订单，A9 不使用返点抵扣。' : '点击 TON 钱包登录，返回此商品后再确认付款。' }}</p>
+            </div>
+            <p v-if="noMethodAvailable && !a9Available" class="sheet__no-method">
+              暂无可用的支付方式，请联系客服{{ supportQQ ? ' QQ ' + supportQQ : '' }}。
+            </p>
           </div>
         </div>
 
-        <p v-if="product.description" class="sheet__desc">{{ product.description }}</p>
-
+        <template v-if="!noMethodAvailable || canUseWallet">
         <div class="sheet__summary">
           <div v-if="walletAppliedMinor > 0" class="sheet__summary-breakdown">
             <span class="sheet__summary-row">
@@ -182,7 +197,7 @@ function submit() {
             </span>
           </div>
           <div class="sheet__summary-total">
-            <span class="sheet__summary-label">应付金额</span>
+            <span class="sheet__summary-label">{{ fullyPaidByWallet ? '应付金额' : '应付金额 · ' + (methods.find(m => m.value === paymentType)?.label || '人民币') }}</span>
             <span class="sheet__summary-price">¥{{ formatCNY(payableMinor) }}</span>
           </div>
         </div>
@@ -231,40 +246,7 @@ function submit() {
           <p v-if="fullyPaidByWallet" class="sheet__wallet-full">返点余额足够全额抵扣，下单后无需再付款。</p>
         </div>
 
-        <div v-if="!fullyPaidByWallet" class="sheet__field">
-          <span class="sheet__label">支付方式</span>
-          <div v-if="noMethodAvailable" class="sheet__no-method">
-            <p>
-              当前商品暂无可用的支付方式。<template v-if="supportQQ">可加 QQ 客服 {{ supportQQ }} 协助处理。</template><template v-else>请联系客服处理。</template>
-            </p>
-          </div>
-          <div v-else class="sheet__methods">
-            <button
-              v-for="method in methods"
-              :key="method.value"
-              type="button"
-              class="sheet__method"
-              :class="{ 'sheet__method--active': paymentType === method.value }"
-              @click="paymentType = method.value"
-            >
-              {{ method.label }}
-            </button>
-          </div>
-        </div>
-
-        <div v-if="a9Available && !fullyPaidByWallet" class="sheet__field" data-testid="order-sheet-a9">
-          <span class="sheet__label">A9 代币（TON）支付</span>
-          <div class="sheet__a9">
-            <div class="sheet__a9-copy">
-              <p class="sheet__a9-price">A9 定价 <strong>{{ formatA9Raw(product?.price_a9_raw) }} A9</strong></p>
-              <p>需登录并绑定 TON 钱包；将前往商城带入当前商品并使用 A9 结算。</p>
-            </div>
-            <button type="button" class="sheet__a9-btn" data-testid="order-sheet-a9-btn" @click="emit('a9Checkout')">
-              {{ isLoggedIn ? '使用 A9 支付 →' : '登录后使用 A9 支付 →' }}
-            </button>
-          </div>
-        </div>
-
+        </template>
         <div class="sheet__notice">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
             <circle cx="8" cy="8" r="6.4" />
@@ -273,13 +255,35 @@ function submit() {
           <p>{{ deliveryNotice }}</p>
         </div>
 
-        <button type="button" class="sheet__submit" :disabled="!canSubmit" @click="submit">
+        <button type="button" v-if="!noMethodAvailable" class="sheet__submit" :disabled="!canSubmit" @click="submit">
           {{ submitting ? '正在创建订单…' : (fullyPaidByWallet ? '确认抵扣下单' : `去支付 ¥${formatCNY(payableMinor)}`) }}
         </button>
 
-        <p class="sheet__foot">
-          {{ fullyPaidByWallet ? '已用返点余额全额抵扣，下单后可在「控制台 · 我的商城订单」查看进度' : '支付后凭订单号 + 联系方式可在「查订单」页查看进度' }}
+        <p v-if="!noMethodAvailable" class="sheet__foot">
+          {{ isLoggedIn ? '在「查订单 → 商城订单」查看交付进度' : '支付后凭订单号 + 联系方式可在「查订单」页查看进度' }}
         </p>
+        <details v-if="images.length || product.description" class="sheet__details">
+          <summary>查看商品详情</summary>
+        <div v-if="images.length" class="sheet__gallery">
+          <img class="sheet__gallery-main" :src="images[activeImage]" :alt="product.name">
+          <div v-if="images.length > 1" class="sheet__thumbs">
+            <button
+              v-for="(url, index) in images"
+              :key="`${index}-${url}`"
+              type="button"
+              class="sheet__thumb"
+              :class="{ 'sheet__thumb--active': activeImage === index }"
+              :aria-label="`查看第 ${index + 1} 张图`"
+              @click="activeImage = index"
+            >
+              <img :src="url" alt="">
+            </button>
+          </div>
+        </div>
+
+        <p v-if="product.description" class="sheet__desc">{{ product.description }}</p>
+
+        </details>
       </section>
     </div>
   </Transition>
@@ -297,7 +301,8 @@ function submit() {
 }
 
 .sheet {
-  width: min(420px, 100%);
+  overscroll-behavior: contain;
+  width: min(440px, 100%);
   height: 100%;
   overflow-y: auto;
   padding: 26px 26px 30px;
@@ -305,7 +310,7 @@ function submit() {
   border-left: 1px solid var(--sh-border, rgba(9, 9, 11, 0.08));
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 15px;
 }
 
 .sheet__head {
@@ -509,80 +514,26 @@ function submit() {
   color: var(--sh-text-3, #8a8a93);
 }
 
-.sheet__methods {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+.sheet > * { flex: none; }
+.sheet__head { align-items: center; }
+.sheet__head > div { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.sheet__head .sheet__close { width: 40px; height: 40px; flex-shrink: 0; }
+.sheet__icon { height: 50px; width: 50px; border-radius: 12px; object-fit: contain; background: white; }
+.sheet__options { display: grid; gap: 10px; }
+.sheet__option {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  border-radius: 14px; padding: 12px 14px; border: 1px solid var(--ui-line);
+  color: var(--ui-ink); font-size: 14px; font-variant-numeric: tabular-nums;
 }
-
-.sheet__method {
-  height: 44px;
-  border-radius: 9px;
-  border: 1px solid var(--sh-border-strong, rgba(9, 9, 11, 0.16));
-  background: transparent;
-  color: var(--sh-text-2, #56565f);
-  font-size: 14px;
-  cursor: pointer;
-  transition: border-color 160ms ease-out, color 160ms ease-out, background 160ms ease-out;
-}
-
-.sheet__method:hover {
-  color: var(--sh-text, #09090b);
-}
-
-.sheet__method--active {
-  border-color: var(--sh-accent, #d85a28);
-  color: var(--sh-accent-text, #b34b1f);
-  background: var(--sh-accent-soft, rgba(216, 90, 40, 0.08));
-  font-weight: 500;
-}
-
-.sheet__a9 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid rgba(216, 90, 40, 0.32);
-  background: rgba(216, 90, 40, 0.06);
-}
-
-.sheet__a9-copy p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--sh-text-2, #56565f);
-}
-
-.sheet__a9-copy .sheet__a9-price {
-  margin-bottom: 2px;
-  color: var(--sh-text, #09090b);
-  font-size: 13px;
-}
-
-.sheet__a9-btn {
-  flex-shrink: 0;
-  padding: 10px 12px;
-  border-radius: 9px;
-  border: none;
-  background: var(--sh-accent, #d85a28);
-  color: var(--sh-accent-fg, #fff);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-@media (max-width: 480px) {
-  .sheet__a9 {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .sheet__a9-btn {
-    width: 100%;
-  }
-}
+.sheet__option small { display: block; font-size: 12px; color: var(--ui-muted); margin-top: 2px; }
+.sheet__quote, .sheet__option > b { margin-left: auto; text-align: right; }
+.sheet__quote { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.sheet__option.is-chosen { background: var(--ui-brand-soft); border-color: var(--ui-link); }
+.sheet__option:hover, .sheet__option:focus-visible { border-color: var(--ui-link); }
+.sheet__shortcut > span:last-child { color: var(--ui-link); font-size: 22px; }
+.sheet__details { font-size: 13px; color: var(--ui-muted); }
+.sheet__details summary { cursor: pointer; padding: 8px 0; }
+.sheet__details[open] summary { margin-bottom: 10px; }
 
 /* 安全说明：中性信息块，不用红色，避免吓退用户 */
 .sheet__notice {
@@ -671,7 +622,9 @@ function submit() {
   .sheet {
     width: 100%;
     height: auto;
-    max-height: 92vh;
+    max-height: 94vh;
+    max-height: 94dvh;
+    gap: 12px;
     border-left: none;
     border-top: 1px solid var(--sh-border, rgba(9, 9, 11, 0.08));
     border-radius: 16px 16px 0 0;

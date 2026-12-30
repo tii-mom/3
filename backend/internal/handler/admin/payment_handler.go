@@ -69,7 +69,12 @@ func (h *PaymentHandler) ListOrders(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Paginated(c, sanitizeAdminPaymentOrdersForResponse(orders), int64(total), page, pageSize)
+	items := sanitizeAdminPaymentOrdersForResponse(orders)
+	amounts := h.paymentService.A9OrderAmounts(c.Request.Context(), orders)
+	for i := range items {
+		items[i].A9AmountRaw = amounts[items[i].ID]
+	}
+	response.Paginated(c, items, int64(total), page, pageSize)
 }
 
 // GetOrderDetail returns detailed information about a single order.
@@ -85,7 +90,9 @@ func (h *PaymentHandler) GetOrderDetail(c *gin.Context) {
 		return
 	}
 	auditLogs, _ := h.paymentService.GetOrderAuditLogs(c.Request.Context(), orderID)
-	response.Success(c, gin.H{"order": sanitizeAdminPaymentOrderForResponse(order), "auditLogs": auditLogs})
+	item := sanitizeAdminPaymentOrderForResponse(order)
+	item.A9AmountRaw = h.paymentService.A9OrderAmounts(c.Request.Context(), []*dbent.PaymentOrder{order})[order.ID]
+	response.Success(c, gin.H{"order": item, "auditLogs": auditLogs, "checkout_guard": h.paymentService.AdminCheckoutInsight(c.Request.Context(), order)})
 }
 
 // CancelOrder cancels a pending order (admin).
@@ -157,6 +164,7 @@ func (h *PaymentHandler) ConfirmSubscriptionPayment(c *gin.Context) {
 }
 
 type AdminPaymentOrderResult struct {
+	A9AmountRaw         int64      `json:"a9_amount_raw,omitempty"`
 	ID                  int64      `json:"id"`
 	UserID              int64      `json:"user_id"`
 	UserEmail           string     `json:"user_email,omitempty"`

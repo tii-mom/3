@@ -18,6 +18,7 @@ type PublicProduct = {
   name: string
   description: string
   price_cny_minor: number
+  price_a9_available?: boolean
   original_price_cny_minor: number
   sold_count: number
   fulfillment_mode: string
@@ -180,7 +181,7 @@ function renderSeoBody(page: SeoPageWithCatalog): string {
   // 底部CTA 与页脚按产品线切换，避免会员页出现"用一个密钥开始调用"这类错配文案。
   const finalTitle = page.audience === 'consumer' ? '选一个方式，把会员开通' : '用一个密钥开始调用'
   const finalBody = page.audience === 'consumer'
-    ? '代充、成品号与租号三种方式，支付宝支付，支付后 1-3 分钟到账。'
+    ? '代充、成品号与租号三种方式，支付宝或 A9 钱包支付，按商品说明交付。'
     : '注册后查看实时可用模型、分组价格和完整接入参数。'
   const finalCta = page.audience === 'consumer' ? '查看套餐' : '注册 3API'
   const finalHref = page.audience === 'consumer' ? primaryHref : '/register'
@@ -199,7 +200,7 @@ function renderStructuredData(page: SeoPageWithCatalog | null): string {
     name: '3API',
     url: siteUrl,
     logo: OG_IMAGE,
-    description: '3API 提供 AI API 网关，一个 API Key 统一接入主流模型，支持 OpenAI / Claude 兼容客户端；同时提供 ChatGPT Plus / Pro 会员代充、成品号与租号服务，支付宝支付，人工质保。',
+    description: '3API 提供 AI API 网关，一个 API Key 统一接入主流模型，支持 OpenAI / Claude 兼容客户端；同时提供 ChatGPT Plus / Pro 会员代充、成品号与租号服务，支付宝或 A9 钱包支付，人工质保。',
   }
   const website = {
     '@context': 'https://schema.org',
@@ -337,7 +338,7 @@ function buildCategoryPage(category: PublicCategory & { products: PublicProduct[
     },
     {
       title: '下单流程',
-      body: '选商品 → 支付宝支付 → 提交交付信息 → 等待交付。全程不需要把账号密码交给他人；代充类只需一段登录状态凭证，充值完成后可一键登出所有设备让凭证失效。',
+      body: '选商品 → 选择支付宝或可用的 A9 钱包支付 → 按提示提交资料 → 查订单。全程不需要把账号密码交给他人；代充类只需一段登录状态凭证，充值完成后可一键登出所有设备让凭证失效。',
     },
   ]
 
@@ -367,18 +368,18 @@ function buildCategoryPage(category: PublicCategory & { products: PublicProduct[
   return catalogSeoPage({
     path: categoryPath,
     title: `${category.label} - 价格一览与下单说明 | 3API`,
-    description: `${category.label}在售商品一览：${priceText}，${products.length} 款可选。支付宝支付，支付后 1-3 分钟到账，全程不索要账号密码，30 天质保。`,
+    description: `${category.label}在售商品一览：${priceText}，${products.length} 款可选。支付宝或 A9 钱包支付，按商品说明交付，全程不索要账号密码，30 天质保。`,
     keywords: [category.label, `${category.label}价格`, `${category.label}购买`, `${category.label}多少钱`, 'chatgpt 会员'],
     eyebrow: category.label.toUpperCase(),
     heading: `${category.label}：在售商品与下单说明`,
-    summary: `${category.blurb || category.label}。本页共 ${products.length} 款在售，价格区间 ${priceText}，支付宝在线支付，支付后 1-3 分钟到账。`,
+    summary: `${category.blurb || category.label}。本页共 ${products.length} 款在售，价格区间 ${priceText}，支付宝或 A9 钱包支付，按商品说明交付。`,
     primaryCta: '查看套餐',
     primaryPath: '#/plans',
     secondaryCta: '了解代充流程',
     secondaryPath: '/chatgpt-recharge',
     highlights: [
       { title: `${products.length} 款在售`, text: `额度与质保组合可选，价格区间 ${priceText}。` },
-      { title: '1-3 分钟到账', text: '支付宝支付，提交凭证后开始计时，正常当次完成。' },
+      { title: '查看交付进度', text: '游客可用支付宝，A9 请先用 TON 钱包登录。' },
       { title: '不索要密码', text: '代充只需登录状态凭证，充值后可一键登出让凭证失效。' },
     ],
     catalogItems: products.map((product) => ({
@@ -416,7 +417,7 @@ function buildProductPage(
     },
     {
       title: '怎么下单',
-      body: '选商品 → 支付宝支付 → 提交交付信息 → 等待交付。代充类需要你在登录状态下复制一段凭证，不涉及密码；成品号与租号只需提供接收邮箱，下单后由客服人工处理。',
+      body: '选商品 → 选择支付宝或可用的 A9 钱包支付 → 按提示提交资料 → 查订单。代充类需要你在登录状态下复制一段凭证，不涉及密码；成品号与租号只需提供接收邮箱，下单后由客服人工处理。',
     },
     {
       title: '到账时间与售后',
@@ -447,11 +448,11 @@ function buildProductPage(
   return catalogSeoPage({
     path: productPath,
     title: `${product.name} - ${price} | 3API`,
-    description: `${product.name}：${price}，${fulfillmentLabel(product.fulfillment_mode)}。支付宝支付，不索要账号密码，1-3 分钟到账，30 天质保。${category.label}。`,
+    description: `${product.name}：${price}，${fulfillmentLabel(product.fulfillment_mode)}。${product.price_a9_available ? '支付宝或 A9 钱包支付' : '支付宝支付'}，按商品说明交付。${category.label}。`,
     keywords: [product.name, `${category.label}价格`, `买 ${product.name}`, `${category.label}多少钱`, 'chatgpt 会员'],
     eyebrow: category.label.toUpperCase(),
     heading: product.name,
-    summary: `${product.description || product.name}。${fulfillmentHint(product.fulfillment_mode)}，当前售价 ${price}，支付宝支付。`,
+    summary: `${product.description || product.name}。${fulfillmentHint(product.fulfillment_mode)}，当前售价 ${price}，${product.price_a9_available ? '支付宝或 A9 钱包支付' : '支付宝支付'}。`,
     primaryCta: '查看套餐',
     primaryPath: '#/plans',
     secondaryCta: '了解代充流程',

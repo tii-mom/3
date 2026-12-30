@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	dbent "github.com/Wei-Shaw/sub2api/ent"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/stretchr/testify/require"
 )
@@ -43,6 +44,12 @@ func TestCheckoutGuardPostgres18(t *testing.T) {
 	require.NoError(t, try(1, false))
 	exec("INSERT INTO payment_audit_logs(order_id,operator,action) VALUES ('6','user:1','ORDER_CANCELLED')")
 	require.Equal(t, "CHECKOUT_CANCEL_COOLDOWN", infraerrors.Reason(try(1, false)))
+	view := readCheckoutInsight(ctx, db, 1, time.Now())
+	require.NotNil(t, view)
+	require.Equal(t, 3, view.Cancel.Count)
+	require.NotNil(t, view.Cancel.Until)
+	require.WithinDuration(t, time.Now().Add(checkoutCancelWindow), *view.Cancel.Until, 10*time.Second)
+	require.Nil(t, view.Pending.Until)
 	require.NoError(t, try(2, false))
 	exec("UPDATE payment_audit_logs SET created_at=now()-interval '301 seconds' WHERE order_id='1'")
 	require.NoError(t, try(1, false))
@@ -64,7 +71,24 @@ func TestCheckoutGuardPostgres18(t *testing.T) {
 		}
 	}
 	require.Equal(t, checkoutBurstMax-1, admitted)
+	view = readCheckoutInsight(ctx, db, 2, time.Now())
+	require.NotNil(t, view)
+	require.Equal(t, 6, view.Pending.Count)
+	require.NotNil(t, view.Pending.Until)
+	require.Nil(t, view.Cancel.Until)
+	require.Nil(t, readCheckoutInsight(ctx, db, 1, time.Now()).Cancel.Until)
 	require.NoError(t, try(1, false))
 	exec("UPDATE payment_orders SET created_at=now()-interval '61 seconds' WHERE user_id=2")
 	require.NoError(t, try(2, false))
+
+	// Only the matching order and buyer can contribute a recorded token amount.
+	exec(`ALTER TABLE payment_orders ADD COLUMN order_type text, ADD COLUMN out_trade_no text, ADD COLUMN payment_type text;
+ ALTER TABLE a9_payments ADD COLUMN payment_order_id bigint, ADD COLUMN order_no text, ADD COLUMN amount_a9_raw bigint;
+ UPDATE payment_orders SET order_type='balance',payment_type='a9',out_trade_no='test' WHERE id IN (1,2);
+ INSERT INTO a9_payments (user_id,order_type,status,payment_order_id,order_no,amount_a9_raw)
+ VALUES (1,'balance','paid',1,'test',550000000000),(2,'balance','paid',2,'test',123);`)
+	svc := &PaymentService{shopService: NewShopService(db)}
+	got := svc.A9OrderAmounts(ctx, []*dbent.PaymentOrder{{ID: 1, PaymentType: "a9"}, {ID: 2, PaymentType: "a9"}})
+	require.Equal(t, map[int64]int64{1: 550000000000}, got)
+	require.Nil(t, svc.AdminCheckoutInsight(ctx, &dbent.PaymentOrder{UserID: 1, UserEmail: shopGuestUserEmail}))
 }

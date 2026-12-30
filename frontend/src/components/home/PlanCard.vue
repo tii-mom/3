@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import BrandLogo from './BrandLogo.vue'
 import { formatCNY, type PublicProduct } from '@/api/publicShop'
+import { deliveryMethod } from '@/components/shop/delivery'
+import UsdReference from '@/components/shop/UsdReference.vue'
 import { formatA9Raw } from '@/api/a9'
 import { shopCategoryLabel, shopCategoryBenefits } from '@/constants/shop'
 
@@ -82,12 +84,14 @@ const tagText = computed(() => badgeText.value || categoryLabel.value)
       <span class="tier-card__tag">{{ tagText }}</span>
     </div>
 
-    <p v-if="showA9Price && (product.price_a9_raw || 0) > 0" class="tier-card__a9" data-testid="a9-product-price">
+    <p v-if="showA9Price && product.price_a9_available && (product.price_a9_raw || 0) > 0" class="tier-card__a9" data-testid="a9-product-price">
       <span>A9 定价</span>
       <b>{{ formatA9Raw(product.price_a9_raw) }} A9</b>
+      <UsdReference :minor="product.price_cny_minor" />
       <em v-if="product.price_a9_source === 'override'">专属价</em>
     </p>
 
+    <p class="mt-2 text-xs font-medium">{{ deliveryMethod(product.product_type, product.fulfillment_mode) }}</p>
     <ul class="tier-card__list">
       <li v-for="(benefit, i) in benefits" :key="i">
         <span class="tier-card__tick">

@@ -63,6 +63,8 @@ export function clearChunkReloadQuery(): void {
 
   const url = new URL(window.location.href)
   if (!url.searchParams.has(CHUNK_RELOAD_QUERY)) return
+  // Retain the one-shot marker across startup even if sessionStorage is unavailable.
+  inMemoryLastReload = Date.now()
 
   url.searchParams.delete(CHUNK_RELOAD_QUERY)
   window.history.replaceState(window.history.state, document.title, getCleanUrl(url))
@@ -90,7 +92,7 @@ export function reloadForChunkError(
     const storedValue = storage?.getItem(CHUNK_RELOAD_STORAGE_KEY)
     if (storedValue) {
       const parsedValue = Number(storedValue)
-      if (Number.isFinite(parsedValue)) lastReload = parsedValue
+      if (Number.isFinite(parsedValue)) lastReload = Math.max(lastReload ?? 0, parsedValue)
     }
   } catch {
     // Storage may be unavailable in privacy-restricted browser contexts.
