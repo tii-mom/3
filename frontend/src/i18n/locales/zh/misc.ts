@@ -325,6 +325,10 @@ export default {
     paymentMethod: '支付方式',
     fee: '手续费',
     actualPay: '实付金额',
+    a9Token: 'A9 代币',
+    tonWallet: 'TON 钱包',
+    orderTotal: '订单金额',
+    quoteChanged: '订单金额有变，请核对新金额后再确认付款。',
     createOrder: '确认支付',
     methods: {
       easypay: '易支付',
@@ -423,6 +427,8 @@ export default {
     airwallexMissingParams: '缺少 Airwallex 支付参数',
     errors: {
       tooManyPending: '待支付订单过多（最多 {max} 个），请先完成或取消现有订单',
+      cancelCooldown: '取消过于频繁，请 5 分钟后再下单。已有订单仍可查询。',
+      checkoutBurst: '待付款订单较多，请先查看原单，或 1 分钟后再试。',
       cancelRateLimited: '取消订单过于频繁，请稍后再试',
       wechatH5NotAuthorized: '当前商户未开通微信 H5 支付，请在微信中打开当前页面继续支付。',
       wechatPaymentMpNotConfigured: '当前站点未完成公众号/JSAPI 支付配置，暂时无法在微信内直接拉起支付。',

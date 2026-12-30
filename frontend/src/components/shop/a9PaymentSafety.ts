@@ -79,3 +79,26 @@ export function checkedTransfer(invoice: A9PaymentView, prepared: A9PreparedPaym
     throw invalid
   }
 }
+
+// Only a user-confirmed, newly created invoice receives this in-memory permission.
+// Consumed before the first asynchronous check. Reopening or polling cannot replay it.
+export function newWalletHandoff(invoice: A9PaymentView, quotedRaw: number, session: () => boolean) {
+  const original = { ...invoice }
+  let unused = true
+  return (candidate: A9PaymentView) => {
+    const firstOpen = unused
+    unused = false
+    return firstOpen && session() && pending(original) && original.wallet_attempted === false &&
+      sameInvoice(original, candidate) && original.amount_a9_raw === quotedRaw
+  }
+}
+
+export function checkoutLimitKey(error: unknown) {
+  const e = error as { reason?: string; code?: string }
+  switch (e?.reason || e?.code) {
+    case 'CHECKOUT_CANCEL_COOLDOWN': return 'payment.errors.cancelCooldown'
+    case 'CHECKOUT_BURST_LIMITED': return 'payment.errors.checkoutBurst'
+    case 'CANCEL_RATE_LIMITED': return 'payment.errors.cancelRateLimited'
+    default: return ''
+  }
+}

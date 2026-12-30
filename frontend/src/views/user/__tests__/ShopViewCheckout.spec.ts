@@ -1,14 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { setSessionAccessToken } from '@/api/authSession'
+import { prepare } from '@/components/shop/__tests__/preparedPayment'
+import type { A9PaymentView } from '@/api/a9'
 import ShopView from '../ShopView.vue'
 
 const api = vi.hoisted(() => ({
   createOrder: vi.fn(), myOrders: vi.fn(), walletBalance: vi.fn(), wallet: vi.fn(),
   listProducts: vi.fn(), listBanners: vi.fn(), cancelOrder: vi.fn(),
   getCheckoutInfo: vi.fn(), showToast: vi.fn(), bindWallet: vi.fn(),
-  fetchPublicSettings: vi.fn()
+  fetchPublicSettings: vi.fn(), getPayment: vi.fn(), preparePayment: vi.fn(),
+  ensureBoundWalletConnected: vi.fn(), sendA9WalletTransaction: vi.fn(), showSuccess: vi.fn()
 }))
+vi.mock('vue-i18n', async importOriginal => ({ ...await importOriginal<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('@/composables/useA9TonConnect', () => api)
 vi.mock('@/stores', () => ({ useAppStore: () => api }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({}) }))
 vi.mock('@/api/shop', () => ({ shopAPI: api, resolveShopAssetUrl: () => '' }))
@@ -34,16 +39,17 @@ const order = {
 const receipt = { data: { shop_order_id: 34, order_no: 'DEMO', a9_payment: invoice } }
 const confirm = '[data-testid="confirm-shop-checkout"]'
 
-async function openShop() {
+async function openShop(realDialog = false) {
   const view = shallowMount(ShopView, {
     global: {
       stubs: {
+        PaymentMethodSelector: false, PaymentMethodMark: false,
         AppLayout: { template: '<main><slot /></main>' },
         BaseDialog: { props: ['show'], template: '<div v-if="show" class="dialog"><slot /><slot name="footer" /></div>' },
         PlanCard: { props: ['product'], emits: ['select'], template: '<button id="buy" @click="$emit(\'select\', product)">buy</button>' },
-        A9PaymentDialog: {
-          props: ['show', 'invoice'],
-          template: '<div v-if="show" id="payment">{{ invoice.order_no }}-{{ invoice.wallet_attempted }}</div>'
+        A9PaymentDialog: realDialog ? false : {
+          props: ['show', 'invoice', 'takeHandoff'],
+          template: '<div v-if="show" id="payment" :data-auto="!!takeHandoff">{{ invoice.order_no }}-{{ invoice.wallet_attempted }}</div>'
         }
       }
     }
@@ -70,7 +76,7 @@ describe('ShopView checkout', () => {
     const v = await openShop()
     await v.get('#buy').trigger('click')
     expect(v.text()).toContain('需支付¥8')
-    await v.get('.dialog select').setValue('a9')
+    await v.get('.dialog [data-method="a9"]').trigger('click')
     expect(v.get(confirm).attributes('disabled')).toBeDefined()
     expect(api.createOrder).not.toHaveBeenCalled()
     await v.get('[data-testid="bind-a9-wallet-button"]').trigger('click')
@@ -79,6 +85,79 @@ describe('ShopView checkout', () => {
     await flushPromises()
     expect(api.createOrder).toHaveBeenCalledWith(expect.objectContaining({ product_id: 21, payment_type: 'a9', use_wallet: false }))
     expect(v.get('#payment').text()).toBe('DEMO-false')
+    expect(v.get('#payment').attributes('data-auto')).toBe('true')
+    v.unmount()
+  })
+
+  it('sends one 550 A9 wallet request straight from checkout without another click', async () => {
+    const payer = '0:' + '1'.repeat(64)
+    const merchant = '0:' + '2'.repeat(64)
+    const master = '0:' + '3'.repeat(64)
+    const fresh: A9PaymentView = {
+      ...invoice, network: 'mainnet', order_type: 'shop', status: 'pending', amount_a9_raw: 550e9,
+      amount_a9: '550', payer_wallet: payer, payer_wallet_raw: payer, merchant_wallet: merchant,
+      merchant_wallet_raw: merchant, jetton_master: master, jetton_master_raw: master,
+      payment_memo: '3API:A9:DEMO', expires_at: new Date(Date.now() + 600000).toISOString(),
+      created_at: new Date().toISOString()
+    }
+    const prepared = prepare(fresh)
+    api.listProducts.mockResolvedValue({ data: [{ ...product, price_a9_raw: 550e9, price_cny_minor: 5500 }] })
+    api.wallet.mockResolvedValue({ data: { bound: true, wallet: { wallet_address: payer, wallet_raw: payer, network: 'mainnet' } } })
+    api.createOrder.mockResolvedValue({ data: { ...receipt.data, a9_payment: { ...fresh } } })
+    api.getPayment.mockImplementation(async () => ({ data: { ...fresh } }))
+    api.preparePayment.mockImplementation(async () => {
+      fresh.wallet_attempted = true
+      return { data: prepared }
+    })
+    const v = await openShop(true)
+    try {
+      await v.get('#buy').trigger('click')
+      await v.get('.dialog [data-method="a9"]').trigger('click')
+      const button = v.get(confirm)
+      expect(button.text()).toContain('550 A9')
+      await Promise.all([button.trigger('click'), button.trigger('click')])
+      await flushPromises()
+      expect(api.createOrder).toHaveBeenCalledTimes(1)
+      expect(api.preparePayment).toHaveBeenCalledTimes(1)
+      expect(api.sendA9WalletTransaction).toHaveBeenCalledTimes(1)
+      expect(api.sendA9WalletTransaction).toHaveBeenCalledWith({ messages: prepared.messages, validUntil: prepared.valid_until }, payer)
+      expect(v.find('[data-testid="a9-pay-button"]').exists()).toBe(false)
+      expect(v.text()).toContain('正在等待链上确认')
+    } finally {
+      v.unmount()
+    }
+  })
+
+  it('shows A9 once and permits retry after an explicit pre-order rate limit', async () => {
+    api.getCheckoutInfo.mockResolvedValue({ data: { methods: { a9: { available: true }, alipay: { available: true } } } })
+    api.createOrder.mockRejectedValueOnce({ reason: 'CHECKOUT_CANCEL_COOLDOWN' })
+    const v = await openShop()
+    await v.get('#buy').trigger('click')
+    const choice = '.dialog [data-method="a9"]'
+    expect(v.findAll(choice)).toHaveLength(1)
+    await v.get(choice).trigger('click')
+    expect(v.get(choice).attributes('aria-pressed')).toBe('true')
+    await v.get(confirm).trigger('click')
+    await flushPromises()
+    expect(api.showToast).toHaveBeenCalledWith('warning', 'payment.errors.cancelCooldown', 5000)
+    expect(v.find('#payment').exists()).toBe(false)
+    await v.get(confirm).trigger('click')
+    await flushPromises()
+    expect(v.get('#payment').attributes('data-auto')).toBe('true')
+    v.unmount()
+  })
+
+  it('does not open the wallet after dismissing checkout during creation', async () => {
+    let resolve!: (data: unknown) => void
+    api.createOrder.mockImplementationOnce(() => new Promise(r => { resolve = r }))
+    const v = await openShop()
+    await v.get('#buy').trigger('click')
+    await v.get('.dialog [data-method="a9"]').trigger('click')
+    await v.get(confirm).trigger('click')
+    await v.get('.dialog .btn-secondary').trigger('click')
+    resolve(receipt)
+    await flushPromises()
+    expect(v.find('#payment').exists()).toBe(false)
     v.unmount()
   })
 
@@ -93,7 +172,7 @@ describe('ShopView checkout', () => {
     })
     for (let attempt = 0; attempt < 2; attempt++) {
       await v.get('#buy').trigger('click')
-      await v.get('.dialog select').setValue('a9')
+      await v.get('.dialog [data-method="a9"]').trigger('click')
       await v.get(confirm).trigger('click')
       await flushPromises()
       expect(v.find('#payment').exists()).toBe(false)
@@ -129,7 +208,7 @@ describe('ShopView checkout', () => {
     api.createOrder.mockResolvedValue({ data: { fully_paid_by_wallet: true } })
     const v = await openShop()
     await v.get('#buy').trigger('click')
-    expect(v.find('.dialog select').exists()).toBe(false)
+    expect(v.find('.dialog [data-method]').exists()).toBe(false)
     await v.get(confirm).trigger('click')
     await flushPromises()
     expect(api.createOrder).toHaveBeenCalledWith(expect.objectContaining({ payment_type: '', use_wallet: true }))

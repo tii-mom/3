@@ -178,6 +178,7 @@ func (s *ShopService) CreateGuestOrderAndPayment(
 		return nil, err
 	}
 	paymentResp, err := s.paymentService.CreateOrder(ctx, CreateOrderRequest{
+		guestCheckout:   true,
 		UserID:          guestUserID,
 		Amount:          amount,
 		PaymentType:     paymentType,

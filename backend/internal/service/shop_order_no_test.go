@@ -19,6 +19,9 @@ func TestCreatePendingShopOrderGeneratesOrderNo(t *testing.T) {
 	svc := NewShopService(db)
 
 	mock.ExpectBegin()
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs(int64(21)).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("SELECT .*recent_cancels.*recent_pending").WithArgs(int64(21), "user:21", sqlmock.AnyArg(), sqlmock.AnyArg(), checkoutCancelMax, checkoutBurstMax).
+		WillReturnRows(sqlmock.NewRows([]string{"recent_cancels", "recent_pending"}).AddRow(0, 0))
 	// 1) 锁商品行
 	mock.ExpectQuery(regexp.QuoteMeta(`
 SELECT name, description, image_url, product_type, price_cny_minor, original_price_cny_minor,

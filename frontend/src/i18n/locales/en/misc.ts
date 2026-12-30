@@ -301,6 +301,10 @@ export default {
     paymentMethod: 'Payment Method',
     fee: 'Fee',
     actualPay: 'Actual Payment',
+    a9Token: 'A9 Token',
+    tonWallet: 'TON wallet',
+    orderTotal: 'Order total',
+    quoteChanged: 'The total has changed. Review it before paying.',
     createOrder: 'Confirm Payment',
     methods: {
       easypay: 'EasyPay',
@@ -399,6 +403,8 @@ export default {
     airwallexMissingParams: 'Missing Airwallex payment parameters',
     errors: {
       tooManyPending: 'Too many pending orders (max {max}). Please complete or cancel existing orders first.',
+      cancelCooldown: 'Too many cancellations. Check your orders or try again in 5 minutes.',
+      checkoutBurst: 'Several payments are pending. Check your orders or try again in 1 minute.',
       cancelRateLimited: 'Too many cancellations. Please try again later.',
       wechatH5NotAuthorized: 'This merchant has not enabled WeChat H5 payment. Open this page in WeChat to continue.',
       wechatPaymentMpNotConfigured: 'This site has not completed WeChat MP/JSAPI payment setup, so in-app WeChat payment is unavailable right now.',

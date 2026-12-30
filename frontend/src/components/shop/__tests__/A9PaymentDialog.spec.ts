@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { Address, beginCell } from '@ton/core'
+import { prepare } from './preparedPayment'
 import { a9API, type A9PaymentView } from '@/api/a9'
-import { setSessionAccessToken } from '@/api/authSession'
-import { matchesOrder } from '../a9PaymentSafety'
+import { capturePaymentSession, setSessionAccessToken } from '@/api/authSession'
+import { matchesOrder, newWalletHandoff } from '../a9PaymentSafety'
 import A9PaymentDialog from '../A9PaymentDialog.vue'
 
 const ui = vi.hoisted(() => ({
@@ -24,7 +24,6 @@ vi.mock('@/components/common/BaseDialog.vue', () => ({
 const payer = '0:' + '1'.repeat(64)
 const merchant = '0:' + '2'.repeat(64)
 const other = '0:' + '3'.repeat(64)
-const senderJetton = '0:' + '4'.repeat(64)
 const pay = '[data-testid=a9-pay-button]'
 const query = '[data-testid=a9-query-button]'
 let invoice: A9PaymentView
@@ -32,18 +31,6 @@ let prepared: ReturnType<typeof prepare>
 let connected: string
 let current: A9PaymentView
 let dialog: ReturnType<typeof mount>
-
-function prepare(data: A9PaymentView) {
-  const comment = beginCell().storeUint(0, 32).storeStringTail(data.payment_memo)
-  const payload = beginCell().storeUint(0x0f8a7ea5, 32).storeUint(data.id, 64).storeCoins(BigInt(data.amount_a9_raw))
-    .storeAddress(Address.parse(data.merchant_wallet_raw)).storeAddress(Address.parse(data.payer_wallet_raw))
-    .storeBit(false).storeCoins(1n).storeBit(true).storeRef(comment).endCell().toBoc().toString('base64')
-  return {
-    invoice_id: data.id, valid_until: Math.floor(Date.now() / 1000) + 120,
-    chain_id: '-239', payer_wallet: payer, jetton_wallet: senderJetton,
-    messages: [{ address: senderJetton, amount: '120000000', payload }],
-  }
-}
 
 async function open() {
   dialog = mount(A9PaymentDialog, { props: { show: true, invoice: { ...invoice } } })
@@ -85,6 +72,52 @@ afterEach(() => {
 })
 
 describe('A9 one-shot wallet handoff', () => {
+  async function checkout(quote = invoice.amount_a9_raw) {
+    dialog.unmount()
+    const takeHandoff = newWalletHandoff(invoice, quote, capturePaymentSession())
+    dialog = mount(A9PaymentDialog, { props: { show: true, invoice: { ...invoice }, takeHandoff } })
+    await flushPromises()
+  }
+
+  it('opens the wallet once without another site click and never replays on re-open or query', async () => {
+    await checkout()
+    expect(ui.sendTransaction).toHaveBeenCalledTimes(1)
+    expect(dialog.find(pay).exists()).toBe(false)
+    await dialog.setProps({ show: false })
+    await dialog.setProps({ show: true })
+    await flushPromises()
+    await dialog.get(query).trigger('click')
+    await flushPromises()
+    expect(a9API.preparePayment).toHaveBeenCalledTimes(1)
+    expect(ui.sendTransaction).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['price', 'account', 'attempted', 'paid', 'wallet', 'expired', 'offline', 'hidden'])('holds automatic checkout on %s', async reason => {
+    if (reason === 'paid') current.status = 'paid'
+    if (reason === 'attempted') current.wallet_attempted = true
+    if (reason === 'wallet') connected = other
+    if (reason === 'expired') current.status = 'expired'
+    if (reason === 'offline') vi.mocked(a9API.getPayment).mockRejectedValueOnce(new Error('offline'))
+    if (reason === 'hidden') vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    if (reason === 'account') vi.mocked(a9API.getPayment).mockImplementationOnce(async () => {
+      setSessionAccessToken('different')
+      return { data: current } as any
+    })
+    await checkout(invoice.amount_a9_raw + (reason === 'price' ? 1 : 0))
+    expect(a9API.preparePayment).not.toHaveBeenCalled()
+    expect(ui.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it('never retries automatically when the first status request fails', async () => {
+    vi.mocked(a9API.getPayment).mockRejectedValueOnce(new Error('offline'))
+    await checkout()
+    await dialog.setProps({ show: false })
+    await dialog.setProps({ show: true })
+    await flushPromises()
+    expect(a9API.preparePayment).not.toHaveBeenCalled()
+    expect(ui.sendTransaction).not.toHaveBeenCalled()
+  })
+
   it('locks before the first await and never sends a second transaction', async () => {
     const button = dialog.get(pay)
     await Promise.all([button.trigger('click'), button.trigger('click')])

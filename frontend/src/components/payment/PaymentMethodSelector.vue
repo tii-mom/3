@@ -1,17 +1,18 @@
 <template>
   <div>
-    <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+    <div class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
       {{ t('payment.paymentMethod') }}
-    </label>
-    <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,138px),1fr))] gap-3 sm:flex sm:flex-wrap">
+    </div>
+    <div role="group" :aria-label="t('payment.paymentMethod')" class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,144px),1fr))] gap-2">
       <button
         v-for="method in sortedMethods"
         :key="method.type"
         type="button"
-        :disabled="!method.available"
+        :data-method="method.type"
+        :disabled="locked || !method.available"
         :aria-pressed="selected === method.type"
         :class="[
-          'relative flex min-h-[60px] min-w-0 flex-col sm:min-w-[132px] items-center justify-center rounded-lg border px-3 transition-all sm:flex-1',
+          'flex min-h-14 min-w-0 items-center gap-2 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500',
           !method.available
             ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-50 dark:border-dark-700 dark:bg-dark-800/50'
             : selected === method.type
@@ -20,18 +21,19 @@
         ]"
         @click="method.available && emit('select', method.type)"
       >
-        <span class="flex items-center gap-2">
-          <span v-if="method.type === 'a9'" aria-hidden="true" class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-orange-600 text-xs font-bold text-white">A9</span>
-          <img v-else :src="methodIcon(method.type)" alt="" class="h-7 w-7 object-contain" />
-          <span class="flex flex-col items-start leading-none">
-            <span class="text-sm font-semibold leading-tight sm:text-base">{{ methodLabel(method) }}</span>
-            <span
-              v-if="method.fee_rate > 0"
-              class="text-[10px] tracking-wide text-gray-500 dark:text-dark-400"
-            >
-              {{ t('payment.fee') }} {{ method.fee_rate }}%
-            </span>
+        <PaymentMethodMark :type="method.type" class="h-6 w-6" />
+        <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <span class="block text-sm font-semibold leading-5">{{ methodLabel(method) }}</span>
+          <span v-if="method.type === 'a9'" class="block text-xs text-gray-600 dark:text-gray-300">{{ t('payment.tonWallet') }}</span>
+          <span v-if="method.fee_rate > 0" class="block text-xs tabular-nums text-gray-600 dark:text-gray-300">
+            {{ t('payment.fee') }} {{ method.fee_rate }}%
           </span>
+        </span>
+        <span aria-hidden="true" class="grid h-4 w-4 shrink-0 place-items-center rounded-full border"
+          :class="selected === method.type ? 'border-transparent bg-gray-900 text-white dark:bg-white dark:text-gray-900' : 'border-gray-300 dark:border-gray-500'">
+          <svg v-if="selected === method.type" class="h-3 w-3" viewBox="0 0 16 16" fill="none">
+            <path d="m3 8 3 3 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
         </span>
       </button>
     </div>
@@ -42,11 +44,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { METHOD_ORDER, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from './providerConfig'
-import alipayIcon from '@/assets/icons/alipay.svg'
-import wxpayIcon from '@/assets/icons/wxpay.svg'
-import stripeIcon from '@/assets/icons/stripe.svg'
-import airwallexIcon from '@/assets/icons/airwallex.svg'
-import paymentIcon from '@/assets/icons/payment.svg'
+import PaymentMethodMark from './PaymentMethodMark.vue'
 
 export interface PaymentMethodOption {
   type: string
@@ -58,6 +56,7 @@ export interface PaymentMethodOption {
 const props = defineProps<{
   methods: PaymentMethodOption[]
   selected: string
+  locked?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -65,14 +64,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-
-const METHOD_ICONS: Record<string, string> = {
-  alipay: alipayIcon,
-  wxpay: wxpayIcon,
-  stripe: stripeIcon,
-  airwallex: airwallexIcon,
-  credit_card: paymentIcon,
-}
 
 const sortedMethods = computed(() => {
   const order: readonly string[] = METHOD_ORDER
@@ -83,14 +74,8 @@ const sortedMethods = computed(() => {
   })
 })
 
-function methodIcon(type: string): string {
-  if (isBuiltInAlipayMethod(type)) return METHOD_ICONS.alipay
-  if (isBuiltInWxpayMethod(type)) return METHOD_ICONS.wxpay
-  if (type === 'airwallex') return METHOD_ICONS.airwallex
-  return METHOD_ICONS[type] || paymentIcon
-}
-
 function methodLabel(method: PaymentMethodOption): string {
+  if (method.type === 'a9') return method.display_name || t('payment.a9Token')
   return method.display_name || t(`payment.methods.${method.type}`, method.type)
 }
 

@@ -550,6 +550,9 @@ func (s *ShopService) createPendingShopOrder(ctx context.Context, userID, produc
 		return 0, "", 0, 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := guardCheckout(ctx, tx, userID); err != nil {
+		return 0, "", 0, 0, err
+	}
 	id, no, price, applied, err := createPendingShopOrderTx(ctx, tx, userID, productID, useWallet)
 	if err != nil {
 		return 0, "", 0, 0, err
