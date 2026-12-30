@@ -29,7 +29,7 @@ func TestCheckoutGuardPostgres18(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		if err = guardCheckout(ctx, tx, id); err != nil {
 			return err
 		}

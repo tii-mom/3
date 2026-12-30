@@ -43,7 +43,7 @@ func guardCheckout(ctx context.Context, tx a9CheckoutTx, userID int64) error {
 	if err != nil {
 		return fmt.Errorf("check checkout guard: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		if err = rows.Err(); err != nil {
 			return err
@@ -53,6 +53,9 @@ func guardCheckout(ctx context.Context, tx a9CheckoutTx, userID int64) error {
 	var cancelled, pending int
 	if err = rows.Scan(&cancelled, &pending); err != nil {
 		return err
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close checkout counters: %w", err)
 	}
 	if cancelled >= checkoutCancelMax {
 		return infraerrors.TooManyRequests("CHECKOUT_CANCEL_COOLDOWN", "Too many cancelled orders. Please check existing orders or wait five minutes.").WithMetadata(map[string]string{"max": strconv.Itoa(checkoutCancelMax), "window": "5", "unit": "minute"})

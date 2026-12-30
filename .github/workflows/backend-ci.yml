@@ -124,13 +124,14 @@ jobs:
           go test -tags=unit -c -o "$RUNNER_TEMP/pg-check" ./internal/service
           go build -o "$RUNNER_TEMP/financial-check" ./cmd/financialgate
           chmod 755 "$RUNNER_TEMP/"{redis,pg,financial}-check
-      - name: Exercise six required PostgreSQL 18 cases on private Unix sockets
+      - name: Exercise seven required PostgreSQL 18 cases on private Unix sockets
         run: |
           set -euo pipefail
           docker run --rm --network none --user postgres -e A9_R1_EPHEMERAL_PG18=1 \
             -v "$RUNNER_TEMP/pg-check:/check:ro" --entrypoint /check postgres:18-trixie \
             -test.v -test.run 'Postgres18' | tee "$RUNNER_TEMP/pg.log"
-          test "$(grep -c '^--- PASS: .*Postgres18' "$RUNNER_TEMP/pg.log")" -eq 6
+          test "$(grep -c '^--- PASS: .*Postgres18' "$RUNNER_TEMP/pg.log")" -eq 7
+          grep -q '^--- PASS: TestCheckoutGuardPostgres18 ' "$RUNNER_TEMP/pg.log"
           ! grep -q '^--- SKIP:' "$RUNNER_TEMP/pg.log"
       - name: Reconcile synthetic orders and check all required migration checksums
         if: ${{ !cancelled() && steps.binaries.outcome == 'success' }}
