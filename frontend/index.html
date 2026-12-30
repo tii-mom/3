@@ -14,7 +14,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&display=swap" rel="stylesheet">
     <title>3API - AI API 接入与会员充值、成品号服务</title>
-    <meta name="description" content="3API 提供 AI API 网关，一个 API Key 统一接入主流模型，支持 OpenAI / Claude 兼容客户端；同时提供 ChatGPT Plus / Pro 会员代充、成品号与租号服务，支付宝支付，人工质保。" />
+    <meta name="description" content="3API 提供 AI API 网关，一个 API Key 统一接入主流模型，支持 OpenAI / Claude 兼容客户端；同时提供 ChatGPT Plus / Pro 会员代充、成品号与租号服务，支付宝或 A9 钱包支付，人工质保。" />
     <meta name="robots" content="index,follow,max-image-preview:large" />
     <link rel="canonical" href="https://3api.shop/" />
     <meta property="og:title" content="3API - AI API 接入与会员充值、成品号服务" />
@@ -26,6 +26,12 @@
   </head>
   <body>
     <div id="app"></div>
+    <aside id="startup-recovery" role="status" style="padding:15vh 20px;text-align:center;font:16px/1.7 system-ui;animation:startup-wait 1.2s step-end">
+      <style>@keyframes startup-wait { from { visibility: hidden } to { visibility: visible } }</style>
+      <strong>3API · 正在加载页面</strong>
+      <p>等待过久可重新加载。已付款请查原订单，避免重复支付。</p>
+      <a href="">重新加载</a> · <a href="/order">查订单</a>
+    </aside>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -1,7 +1,7 @@
 /**
  * Cloudflare Pages Advanced Mode worker.
  *
- * 唯一职责：修复「缺失的静态资源被 SPA 回落成 index.html」。
+ * 静态资源兼容处理：修复「缺失的静态资源被 SPA 回落成 index.html」。
  *
  * 背景（2026-11-04 线上白屏故障）：Pages 找不到 /assets/*.js 时不返回 404，
  * 而是回落返回 index.html（200 + text/html）。浏览器把这段 HTML 当 JS 解析，
@@ -21,7 +21,21 @@
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const response = await env.ASSETS.fetch(request);
+    let response = await env.ASSETS.fetch(request);
+    // Only retry a same-site static GET, once, without forwarding any client
+    // credentials. A stale edge miss must never become a year-long cache hit.
+    const isMiss = r => r.status === 404 ||
+      (r.status === 200 && /text\/html/i.test(r.headers.get('content-type') || ''));
+    if (request.method === 'GET' && /^\/assets\/[^/]+\.(js|css)$/.test(url.pathname) && isMiss(response)) {
+      url.searchParams.set('__asset_retry', '1');
+      try {
+        const retry = await env.ASSETS.fetch(new Request(url, { headers: { 'Cache-Control': 'no-cache' } }));
+        if (retry.status === 200 && !isMiss(retry)) return retry;
+      } catch {
+        // Fall through to a non-cacheable 404.
+      }
+      return new Response('Asset not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+    }
 
     const contentType = (response.headers.get('content-type') || '').toLowerCase();
 

@@ -15,6 +15,7 @@ import { useGuestCheckout } from '@/composables/useGuestCheckout'
 import { useRevealOnScroll } from '@/composables/useRevealOnScroll'
 import { useClipboard } from '@/composables/useClipboard'
 import PlanCard from '@/components/home/PlanCard.vue'
+import { beginShopLogin } from '@/components/shop/checkoutLogin'
 import OrderSheet from '@/components/home/OrderSheet.vue'
 import SessionGuide from '@/components/home/SessionGuide.vue'
 import ApiLanding from '@/components/home/api/ApiLanding.vue'
@@ -173,8 +174,8 @@ const MARQUEE: string[] = [
   '成品号独享交付',
   'X 蓝V 认证',
   'Gemini Advanced 会员',
-  '支付宝安全支付',
-  '支付后凭订单号查进度',
+  '支付宝 · A9 / TON',
+  '随时查看订单进度',
   '非人为中断 30 天质保',
   '全程不需要账号密码'
 ]
@@ -276,13 +277,16 @@ function openSheet(product: PublicProduct) {
  *  product and the A9 payment option preselected. Guests sign in first. */
 function openA9Checkout() {
   const product = selectedProduct.value
-  if (!product) return
+  if (!product || !sheetOpen.value || submitting.value) return
   const target = `/shop?product=${product.id}&method=a9&buy=1`
   sheetOpen.value = false
   if (isLoggedIn.value) {
     void router.push(target)
   } else {
-    void router.push({ path: '/login', query: { redirect: target } })
+    const cancel = beginShopLogin(target)
+    void router.push({ path: '/login', query: { redirect: target } }).then(failure => {
+      if (failure) cancel?.()
+    }, () => cancel?.())
   }
 }
 
@@ -402,7 +406,7 @@ function colCount(total: number) {
             <span class="sh-section-tag">3API SHOP</span>
             <h2 id="shop-bridge-title" class="sh-h2">会员充值与成品号</h2>
             <p>
-              选购 ChatGPT 或 Claude 会员服务。商城套餐与 API 用量分开计费、独立交付。
+              支付宝可免登录购买，A9 可用 TON 钱包登录。商城与 API 用量分开计费。
             </p>
           </div>
           <a class="sh-btn sh-btn--primary" href="#plans">
@@ -564,7 +568,7 @@ function colCount(total: number) {
           </div>
           <div class="sh-steps__item">
             <span class="sh-steps__num">02</span>
-            <div><h3>扫码付款</h3><p>支持支付宝</p></div>
+            <div><h3>选择支付方式</h3><p>支付宝可免登录，A9 使用 TON 钱包</p></div>
           </div>
           <div class="sh-steps__item">
             <span class="sh-steps__num">03</span>
@@ -589,7 +593,7 @@ function colCount(total: number) {
               <h2 class="sh-h2">充值流程</h2>
             </div>
             <div class="sh-sec__head-r">
-              <p class="sh-lead">确认到账后平均 <b>1-3 分钟</b>完成处理。凭证与使用说明保存在订单中，由你自助完成。</p>
+              <p class="sh-lead">选好商品，按页面提示付款。<b>人工发货</b>的商品请在订单中查看进度。</p>
             </div>
           </header>
 
@@ -597,12 +601,12 @@ function colCount(total: number) {
             <article class="sh-flow__card">
               <span class="sh-flow__n">1</span>
               <h3>线上下单</h3>
-              <p>选套餐 → 填<b>接收邮箱</b>与联系方式 → 跳转支付宝付款。</p>
+              <p>游客用支付宝，填写联系方式即可。选择 A9 可以直接用 <b>TON 钱包</b>登录。</p>
             </article>
             <article class="sh-flow__card">
               <span class="sh-flow__n">2</span>
               <h3>完成付款</h3>
-              <p>支持支付宝，<b>支付后自动进入订单</b>，订单号立刻可见。</p>
+              <p>A9 登录后返回所选商品。确认下单，再到钱包核对数量和网络费，等待<b>链上确认</b>。</p>
             </article>
             <article class="sh-flow__card">
               <span class="sh-flow__n">3</span>
@@ -674,7 +678,7 @@ function colCount(total: number) {
               <h2 class="sh-h2">常见问题</h2>
             </div>
             <div class="sh-sec__head-r">
-              <p class="sh-lead">分成「代充相关」与「下单管理」两组；游客可直接购买，注册后还能跨设备查全部订单。</p>
+              <p class="sh-lead">分成「代充相关」与「下单管理」两组；游客凭联系方式查单，A9 订单请登录付款时的账号查看。</p>
             </div>
           </header>
 
@@ -737,7 +741,7 @@ function colCount(total: number) {
         <div class="sh-wrap sh-closing__in">
           <div>
             <h2>准备好了就开始吧</h2>
-            <p>选套餐 → 支付宝付款 → 提交凭证，全程不需要账号密码。</p>
+            <p>选好商品，用支付宝或 A9 付款，在「查订单」查看交付进度。</p>
           </div>
           <div class="sh-closing__side">
             <button class="sh-closing__stamp" type="button" @click="copyQQ(QQ_GROUP, 'QQ 群')">QQ 群 {{ QQ_GROUP }}</button>

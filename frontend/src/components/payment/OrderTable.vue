@@ -14,7 +14,8 @@
     </template>
     <template #cell-pay_amount="{ value, row }">
       <div class="text-sm">
-        <span class="font-medium text-gray-900 dark:text-white font-mono">{{ paymentAmountSymbol(row) }}{{ value.toFixed(2) }}</span>
+        <span v-if="row.payment_type === 'a9'" class="font-mono font-medium">{{ row.a9_amount_raw ? formatA9Raw(row.a9_amount_raw) + ' A9' : 'A9 · 查看订单' }}</span>
+        <span v-else class="font-medium text-gray-900 dark:text-white font-mono">{{ paymentAmountSymbol(row) }}{{ value.toFixed(2) }}</span>
         <span v-if="row.fee_rate > 0" class="ml-1 text-xs text-gray-400 font-mono" :title="t('payment.orders.fee') + ': ' + row.fee_rate + '%'">
           ({{ t('payment.orders.fee') }} {{ row.fee_rate }}%)
         </span>
@@ -39,6 +40,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatA9Raw } from '@/api/a9'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PaymentOrder } from '@/types/payment'

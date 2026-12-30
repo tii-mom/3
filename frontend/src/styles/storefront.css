@@ -316,7 +316,7 @@
   .sh-closing__in { align-items: start; flex-direction: column; }
 }
 @media (max-width: 940px) {
-  .sh-nav__links, .sh-nav__support { display: none; }
+  .sh-nav__links { display: none; }
   .sh-nav__menu { display: grid; place-items: center; width: 40px; height: 40px; order: 3; }
   .sh-nav__drawer { display: grid; padding: 8px 5.5% 18px; border-top: 1px solid var(--ui-line); }
   .sh-nav__drawer a { padding-block: 10px; }
@@ -371,7 +371,8 @@
   .sh-tab { font-size: 13px; gap: 4px; }
   .sh-tab__n { display: none; }
   .sh-tab img, .sh-tab svg { width: 16px; }
-  .sh-nav__support { display: none; }
+  .sh-nav__login { display: none; }
+  .sh-nav__support { font-size: 13px; white-space: nowrap; }
   .sh-hero__desc br { display: initial; }
   .sh-hero__desc { width: 100%; line-height: 1.7; text-wrap: pretty; }
   .sh-hero__actions .sh-btn { padding-inline: 12px; flex: 1; min-height: 45px; font-size: 14px; }

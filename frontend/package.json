@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "pnpm run brand:check && vue-tsc -b && vite build && pnpm run seo:check",
+    "build": "pnpm run brand:check && vue-tsc -b && vite build && pnpm run seo:check && node scripts/check-release.mjs",
     "brand:check": "node scripts/check-public-brand.mjs",
     "seo:check": "node scripts/check-built-seo.mjs",
     "preview": "vite preview",

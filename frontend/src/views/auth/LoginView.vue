@@ -4,10 +4,10 @@
       <!-- Title -->
       <div class="signin-heading">
         <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
-          {{ t('auth.welcomeBack') }}
+          {{ shopReturn ? '用 TON 钱包继续购买' : t('auth.welcomeBack') }}
         </h2>
         <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
-          {{ t('auth.signInToAccount') }}
+          {{ shopReturn ? '登录后返回原商品，确认订单前不会发起付款。' : t('auth.signInToAccount') }}
         </p>
       </div>
 
@@ -21,7 +21,7 @@
         <span>{{ errorMessage }}</span>
       </div>
       <!-- Login Form -->
-      <form @submit.prevent="handleLogin" class="space-y-5" :aria-busy="isLoading">
+      <form @submit.prevent="handleLogin" class="space-y-5" :class="{ 'shop-login': shopReturn }" :aria-busy="isLoading">
         <!-- Email Input -->
         <div>
           <label for="email" class="input-label">
@@ -193,7 +193,7 @@
         </div>
 
         <div v-if="!backendModeEnabled" class="space-y-3 pt-1" data-testid="a9-wallet-login-section">
-          <div class="flex items-center gap-3">
+          <div v-if="!shopReturn" class="flex items-center gap-3">
             <div class="h-px flex-1 bg-gray-200 dark:bg-dark-700"></div>
             <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('auth.a9WalletDivider') }}</span>
             <div class="h-px flex-1 bg-gray-200 dark:bg-dark-700"></div>
@@ -246,6 +246,7 @@
 
 <script setup lang="ts">
 import { computed, ref, reactive, onMounted, watch } from 'vue'
+import { takeShopLogin, isShopReturn } from '@/components/shop/checkoutLogin'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
@@ -271,6 +272,7 @@ const LOGIN_AGREEMENT_STORAGE_KEY = '3api_login_agreement_consent'
 // ==================== Router & Stores ====================
 
 const router = useRouter()
+const shopReturn = computed(() => isShopReturn(router.currentRoute.value.query.redirect))
 const authStore = useAuthStore()
 const appStore = useAppStore()
 
@@ -356,6 +358,9 @@ watch(validationToastMessage, (value, previousValue) => {
 // ==================== Lifecycle ====================
 
 onMounted(async () => {
+  const entry = router.currentRoute.value
+  const quickLogin = takeShopLogin(entry.query.redirect)
+  let loaded = false
   const expiredFlag = sessionStorage.getItem('auth_expired')
   if (expiredFlag) {
     sessionStorage.removeItem('auth_expired')
@@ -379,12 +384,16 @@ onMounted(async () => {
     backendModeEnabled.value = settings.backend_mode_enabled
     passwordResetEnabled.value = settings.password_reset_enabled
     applyLoginAgreementSettings(settings)
+    loaded = true
   } catch (error) {
     console.error('Failed to load public settings:', error)
     loginAgreementEnabled.value = false
     agreementAccepted.value = true
   } finally {
     publicSettingsLoaded.value = true
+  }
+  if (loaded && quickLogin && entry === router.currentRoute.value && shopReturn.value && !authActionDisabled.value && !backendModeEnabled.value) {
+    await handleA9WalletLogin()
   }
 })
 
@@ -661,4 +670,8 @@ function handle2FACancel(): void {
   transform: translateY(-8px);
 }
 
+.shop-login { display: flex; flex-direction: column; gap: 18px; }
+.shop-login > * { margin-top: 0 !important; }
+.shop-login [data-testid="a9-wallet-login-section"] { order: -1; padding: 0 0 18px; border-bottom: 1px solid var(--ui-line); }
+.shop-login [data-testid="a9-wallet-login-button"] { background: var(--ui-ink); color: var(--ui-surface); }
 </style>

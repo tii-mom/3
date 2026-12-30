@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { beginShopLogin } from '@/components/shop/checkoutLogin'
 import LoginView from '../LoginView.vue'
 
+const entry = vi.hoisted(() => ({ query: {} as Record<string, string> }))
 const stubs = vi.hoisted(() => ({
   push: vi.fn(),
   success: vi.fn(),
@@ -10,7 +12,7 @@ const stubs = vi.hoisted(() => ({
   clearReferral: vi.fn(),
 }))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ currentRoute: { value: { query: {} } }, push: stubs.push }),
+  useRouter: () => ({ currentRoute: { value: entry }, push: stubs.push }),
 }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (s: string) => s }) }))
 vi.mock('@/api/auth', () => ({
@@ -85,4 +87,23 @@ describe('A9 login UI and second factor', () => {
     expect(stubs.push).toHaveBeenCalledWith('/dashboard')
     expect(stubs.success).toHaveBeenCalledTimes(1)
   })
+})
+
+it('requests a single wallet proof only after the checkout gesture and returns to the same item', async () => {
+  const target = '/shop?product=21&method=a9&buy=1'
+  const options = { global: { stubs: { RouterLink: true, Icon: true, LoginAgreementPrompt: true } } }
+  vi.clearAllMocks()
+  entry.query = { redirect: target }
+  stubs.loginWithWallet.mockResolvedValue({})
+  beginShopLogin(target)
+  const first = mount(LoginView, options)
+  await flushPromises()
+  expect(stubs.loginWithWallet).toHaveBeenCalledTimes(1)
+  expect(stubs.push).toHaveBeenCalledWith(target)
+  first.unmount()
+  const refreshed = mount(LoginView, options)
+  await flushPromises()
+  expect(stubs.loginWithWallet).toHaveBeenCalledTimes(1)
+  refreshed.unmount()
+  entry.query = {}
 })

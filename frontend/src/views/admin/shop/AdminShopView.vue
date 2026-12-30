@@ -271,9 +271,9 @@
                 </div>
               </td>
               <td class="px-5 py-4">
-                <div class="font-semibold">¥{{ money(order.snapshot_price_cny_minor) }}</div>
+                <div class="font-semibold">{{ order.a9_payment ? formatA9Raw(order.a9_payment.amount_a9_raw) + ' A9' : '¥' + money(order.snapshot_price_cny_minor) }}</div>
                 <div v-if="order.a9_payment" class="mt-0.5 text-xs font-semibold text-primary-600 dark:text-primary-300">
-                  A9 {{ formatA9Raw(order.a9_payment.amount_a9_raw) }} · {{ a9StatusLabel(order.a9_payment.status) }}
+                  {{ a9StatusLabel(order.a9_payment.status) }}
                 </div>
                 <div v-if="order.wallet_applied_cny_minor > 0" class="mt-0.5 text-xs text-orange-600 dark:text-orange-300">
                   返点抵扣 ¥{{ money(order.wallet_applied_cny_minor) }} · 实付 ¥{{ money(order.payable_cny_minor) }}
@@ -312,7 +312,8 @@
               <div v-if="order.guest_contact" class="mt-0.5 truncate text-xs font-medium text-emerald-600 dark:text-emerald-300">游客联系：{{ order.guest_contact }}</div>
             </div>
             <div class="shrink-0 text-right">
-              <div class="text-sm font-semibold tabular-nums text-gray-950 dark:text-white">¥{{ money(order.snapshot_price_cny_minor) }}</div>
+              <div class="text-sm font-semibold tabular-nums text-gray-950 dark:text-white">{{ order.a9_payment ? formatA9Raw(order.a9_payment.amount_a9_raw) + ' A9' : '¥' + money(order.snapshot_price_cny_minor) }}</div>
+              <div v-if="order.a9_payment" class="text-xs font-medium text-primary-600 dark:text-primary-300">{{ a9StatusLabel(order.a9_payment.status) }}</div>
               <div v-if="order.wallet_applied_cny_minor > 0" class="mt-0.5 text-xs text-orange-600 dark:text-orange-300">
                 抵扣 ¥{{ money(order.wallet_applied_cny_minor) }} · 实付 ¥{{ money(order.payable_cny_minor) }}
               </div>
@@ -612,6 +613,7 @@
 </template>
 
 <script setup lang="ts">
+import { deliveryProgress } from '@/components/shop/delivery'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import {
   adminShopAPI,
@@ -826,8 +828,8 @@ function statusClass(status: string) {
 }
 
 function orderStatusLabel(order: ShopOrder) {
-  if (order.fulfillment_status === 'fulfilled' || order.status === 'fulfilled') return '已发货'
-  if (order.status === 'paid' && order.fulfillment_status === 'pending') return '待发货'
+  const progress = deliveryProgress(order.status, order.fulfillment_status, order.snapshot_product_type, order.snapshot_fulfillment_mode, !!order.delivery_submitted_at)
+  if (progress && order.status !== 'pending') return progress
   return ({ pending: '待支付', paid: '已支付', cancelled: '已取消', refunded: '已退款', failed: '失败' } as Record<string, string>)[order.status] || order.status
 }
 
@@ -861,7 +863,7 @@ function searchOrders() {
 }
 
 function canFulfillOrder(order: ShopOrder) {
-  return order.status === 'paid' && order.fulfillment_status === 'pending'
+  return order.snapshot_product_type === 'virtual' && order.status === 'paid' && order.fulfillment_status === 'pending'
 }
 
 function openFulfillDialog(order: ShopOrder) {
@@ -976,7 +978,7 @@ async function saveProduct() {
 
 function a9StatusLabel(status?: string): string {
   const labels: Record<string, string> = {
-    pending: '等待 A9 支付', paid: 'A9 已支付', expired: 'A9 支付已过期',
+    pending: '等待 A9 支付', paid: '链上已确认', expired: 'A9 支付已过期',
     review: '待人工核对', cancelled: '已取消',
   }
   return labels[status || ''] || status || ''

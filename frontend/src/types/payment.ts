@@ -88,6 +88,7 @@ export interface PaymentOrder {
   user_id: number
   amount: number
   pay_amount: number
+  a9_amount_raw?: number
   currency?: string
   fee_rate: number
   payment_type: string
