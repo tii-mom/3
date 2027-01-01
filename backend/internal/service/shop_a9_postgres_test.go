@@ -271,6 +271,32 @@ VALUES($1,$1,$2,5,'testnet',repeat('j',66),repeat('m',66),repeat('p',66),$2,31,N
 			require.ErrorIs(t, db.QueryRowContext(ctx, a9ClaimPaidSQL, id, hash).Scan(&stamp), sql.ErrNoRows)
 		}
 	}
+	t.Run("USDT reference preserves product and invoice amounts", func(t *testing.T) {
+		_, err := db.ExecContext(ctx, `
+CREATE TABLE settings (key VARCHAR(100) NOT NULL UNIQUE, value TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+UPDATE a9_payment_settings SET cny_per_a9 = 0.03 WHERE tenant_id = 1;`)
+		require.NoError(t, err)
+		svc := &ShopService{db: db}
+		r, err := svc.GetA9Reference(ctx)
+		require.NoError(t, err)
+		require.Empty(t, r.USDTPerA9)
+		override := int64(550000000000)
+		for _, value := range []string{"0.000001234567", "0.1", ""} {
+			_, err := svc.SetA9Reference(ctx, value)
+			require.NoError(t, err)
+			got, err := svc.GetA9Reference(ctx)
+			require.NoError(t, err)
+			require.Equal(t, value, got.USDTPerA9)
+			products := []ShopProduct{{PriceCNYMinor: 100}, {PriceCNYMinor: 100, PriceA9OverrideRaw: &override}}
+			require.NoError(t, svc.decorateShopProductsA9(ctx, products))
+			require.Equal(t, int64(33340000000), products[0].PriceA9Raw)
+			require.Equal(t, override, products[1].PriceA9Raw)
+			var unchanged bool
+			require.NoError(t, db.QueryRowContext(ctx, `
+SELECT amount_a9_raw=31 AND quote_a9_raw=31 AND quote_cny_minor=100 FROM a9_payments WHERE id=99`).Scan(&unchanged))
+			require.True(t, unchanged)
+		}
+	})
 }
 
 func TestA9R2RealQueuePostgres18(t *testing.T) {

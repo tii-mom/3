@@ -49,29 +49,3 @@ func TestA9ReferenceIsIndependent(t *testing.T) {
 	require.NoError(t, db.Close())
 	require.NoError(t, mock.ExpectationsWereMet())
 }
-
-func TestA9ReferencePostgres18(t *testing.T) {
-	db := a9IsolatedPG18(t)
-	ctx := context.Background()
-	_, err := db.ExecContext(ctx, `
-CREATE TABLE settings (key VARCHAR(100) NOT NULL UNIQUE, value TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-CREATE TABLE a9_payment_settings (tenant_id INT, enabled BOOLEAN, cny_per_a9 NUMERIC(30,12), round_increment_raw BIGINT);
-INSERT INTO a9_payment_settings VALUES (1, true, 0.03, 10000000);`)
-	require.NoError(t, err)
-	svc := &ShopService{db: db}
-	r, err := svc.GetA9Reference(ctx)
-	require.NoError(t, err)
-	require.Empty(t, r.USDTPerA9)
-	override := int64(550000000000)
-	for _, value := range []string{"0.000001234567", "0.1", ""} {
-		_, err := svc.SetA9Reference(ctx, value)
-		require.NoError(t, err)
-		got, err := svc.GetA9Reference(ctx)
-		require.NoError(t, err)
-		require.Equal(t, value, got.USDTPerA9)
-		products := []ShopProduct{{PriceCNYMinor: 100}, {PriceCNYMinor: 100, PriceA9OverrideRaw: &override}}
-		require.NoError(t, svc.decorateShopProductsA9(ctx, products))
-		require.Equal(t, int64(33340000000), products[0].PriceA9Raw)
-		require.Equal(t, override, products[1].PriceA9Raw)
-	}
-}
