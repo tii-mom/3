@@ -101,6 +101,7 @@
         >
           <PlanCard
             :product="product"
+            show-sold-count
             :show-commission="!!inviteDetail?.aff_code"
             :show-a9-price="true"
             @select="onPlanSelect"

@@ -14,6 +14,8 @@ const props = defineProps<{
   active?: boolean
   /** 登录后展示推广奖励 */
   showCommission?: boolean
+  /** 仅独立商城展示销量，首页不区分登录状态。 */
+  showSoldCount?: boolean
   /** Show converted A9 pricing when the product has A9 available. */
   showA9Price?: boolean
   affCode?: string
@@ -28,6 +30,7 @@ const soldOut = computed(
     props.product.stock_quantity !== undefined &&
     props.product.stock_quantity <= 0
 )
+const hasSales = computed(() => props.showSoldCount && props.product.sold_count > 0)
 const hasDiscount = computed(() => props.product.original_price_cny_minor > props.product.price_cny_minor)
 const saveAmount = computed(() =>
   Math.round((props.product.original_price_cny_minor - props.product.price_cny_minor) / 100)
@@ -106,8 +109,8 @@ const tagText = computed(() => badgeText.value || categoryLabel.value)
       <svg v-if="!soldOut" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12 5l7 7-7 7" /></svg>
     </button>
 
-    <p v-if="product.sold_count > 0 || hasDiscount" class="tier-card__meta">
-      <span v-if="product.sold_count > 0">已售 {{ product.sold_count }} 份</span>
+    <p v-if="hasSales || hasDiscount" class="tier-card__meta">
+      <span v-if="hasSales">已售 {{ product.sold_count }} 份</span>
       <s v-if="hasDiscount">原价 ¥{{ formatCNY(product.original_price_cny_minor) }}</s>
     </p>
 
