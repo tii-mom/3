@@ -25,7 +25,6 @@ func TestA9ReferenceValidation(t *testing.T) {
 func TestA9ReferenceIsIndependent(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
 	svc := &ShopService{db: db}
 	ctx := context.Background()
 	for _, e := range []error{sql.ErrNoRows, errors.New("offline")} {
@@ -46,6 +45,8 @@ func TestA9ReferenceIsIndependent(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, got, read)
 	}
+	mock.ExpectClose()
+	require.NoError(t, db.Close())
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
