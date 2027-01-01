@@ -99,7 +99,7 @@
                   <span class="font-medium text-gray-700 dark:text-gray-300">{{ t('payment.actualPay') }}</span>
                   <span class="text-lg font-bold text-primary-600 dark:text-primary-400 font-mono">{{ formatSelectedPaymentAmount(totalAmount) }}</span>
                 </div>
-                <UsdReference v-if="isA9Selected" class="block text-right text-gray-600 dark:text-gray-300" :minor="Math.round(totalAmount * 100)" detail />
+                <UsdtReference v-if="isA9Selected" class="block text-right text-gray-600 dark:text-gray-300" :raw="a9RawFromCNY(totalAmount)" detail />
                 <div v-if="isA9Selected || balanceRechargeMultiplier !== 1" class="flex justify-between" :class="{ 'border-t border-gray-200 pt-2 dark:border-dark-600': feeRate <= 0 }">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.creditedBalance') }}</span>
                   <span class="text-gray-900 dark:text-white font-mono">${{ creditedAmount.toFixed(2) }}</span>
@@ -216,7 +216,7 @@
                     <span class="font-medium text-gray-700 dark:text-gray-300">{{ t('payment.actualPay') }}</span>
                     <span class="text-lg font-bold text-primary-600 dark:text-primary-400">{{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
                   </div>
-                  <UsdReference v-if="isA9Selected" class="block text-right text-gray-600 dark:text-gray-300" :minor="Math.round(subTotalAmount * 100)" detail />
+                  <UsdtReference v-if="isA9Selected" class="block text-right text-gray-600 dark:text-gray-300" :raw="a9RawFromCNY(subTotalAmount)" detail />
                 </div>
               </div>
               <button :class="['btn w-full py-3 text-base font-medium', paymentButtonClass]" :disabled="!canSubmitSubscription || submitting" @click="confirmSubscribe">
@@ -289,7 +289,7 @@
     <A9PaymentDialog
       :show="a9Dialog.open"
       :invoice="a9Dialog.invoice"
-      :reference-minor="referenceMinor"
+      :show-reference="showA9Reference"
       :take-handoff="takeHandoff"
       @close="closeA9Dialog"
       @paid="handleA9Paid"
@@ -357,7 +357,7 @@ import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import { a9OrderError, checkoutLimitKey, matchesOrder, newWalletHandoff, walletMatches } from '@/components/shop/a9PaymentSafety'
 import { captureCheckoutReadSession, capturePaymentSession } from '@/api/authSession'
-import UsdReference from '@/components/shop/UsdReference.vue'
+import UsdtReference from '@/components/shop/UsdtReference.vue'
 import A9PaymentDialog from '@/components/shop/A9PaymentDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useA9WalletAuth } from '@/composables/useA9WalletAuth'
@@ -404,7 +404,7 @@ const previewImage = ref('')
 const paymentPhase = ref<'select' | 'paying'>('select')
 const a9Wallet = ref<A9WalletBinding | null>(null)
 const takeHandoff = ref<ReturnType<typeof newWalletHandoff>>()
-const referenceMinor = ref(0)
+const showA9Reference = ref(false)
 const a9Dialog = reactive<{ open: boolean; invoice: A9PaymentView | null }>({ open: false, invoice: null })
 // Guard this view even when the create response is lost.
 // PostgreSQL enforces the rule across tabs and reloads.
@@ -1022,7 +1022,7 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
         (orderType === 'subscription' ? selectedPlan.value?.id === planId : validAmount.value === orderAmount)
       takeHandoff.value = sameSelection ? newWalletHandoff(invoice, quotedRaw, a9Session) : undefined
       if (invoice.amount_a9_raw !== quotedRaw) appStore.showError(t('payment.quoteChanged'))
-      referenceMinor.value = sameSelection && invoice.amount_a9_raw === quotedRaw ? Math.round(quoteCNY * 100) : 0
+      showA9Reference.value = sameSelection && invoice.amount_a9_raw === quotedRaw
       a9Dialog.invoice = invoice
       a9Dialog.open = true
       return

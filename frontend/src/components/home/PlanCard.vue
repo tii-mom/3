@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import BrandLogo from './BrandLogo.vue'
 import { formatCNY, type PublicProduct } from '@/api/publicShop'
 import { deliveryMethod } from '@/components/shop/delivery'
-import UsdReference from '@/components/shop/UsdReference.vue'
+import UsdtReference from '@/components/shop/UsdtReference.vue'
 import { formatA9Raw } from '@/api/a9'
 import { shopCategoryLabel, shopCategoryBenefits } from '@/constants/shop'
 
@@ -90,7 +90,7 @@ const tagText = computed(() => badgeText.value || categoryLabel.value)
     <p v-if="showA9Price && product.price_a9_available && (product.price_a9_raw || 0) > 0" class="tier-card__a9" data-testid="a9-product-price">
       <span>A9 定价</span>
       <b>{{ formatA9Raw(product.price_a9_raw) }} A9</b>
-      <UsdReference :minor="product.price_cny_minor" />
+      <UsdtReference :raw="product.price_a9_raw" />
       <em v-if="product.price_a9_source === 'override'">专属价</em>
     </p>
 

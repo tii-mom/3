@@ -261,8 +261,7 @@
               <div class="truncate font-semibold text-gray-950 dark:text-white">{{ checkoutProduct.name }}</div>
               <div class="mt-1 text-sm tabular-nums text-gray-600 dark:text-gray-300">
                 {{ deliveryMethod(checkoutProduct.product_type, checkoutProduct.fulfillment_mode) }}
-                <div v-if="checkoutIsA9"><UsdReference :minor="checkoutPriceMinor" detail /></div>
-                <template v-else> · ¥{{ formatMoney(checkoutPriceMinor) }}</template>
+                <template v-if="!checkoutIsA9"> · ¥{{ formatMoney(checkoutPriceMinor) }}</template>
               </div>
             </div>
           </div>
@@ -307,6 +306,7 @@
           <div class="space-y-2 rounded-2xl border border-gray-100 bg-white p-4 text-sm dark:border-dark-700 dark:bg-dark-900">
             <div v-if="checkoutIsA9" class="flex flex-wrap items-center justify-between gap-2 font-semibold text-gray-950 dark:text-white" data-testid="checkout-a9-price">
               <span>需支付</span><span class="text-2xl font-bold tabular-nums tracking-tight">{{ formatA9Raw(checkoutA9PriceRaw) }} A9</span>
+              <UsdtReference class="w-full text-right text-gray-600 dark:text-gray-300" :raw="checkoutA9PriceRaw" detail />
             </div>
             <template v-else>
               <div v-if="walletAppliedMinor > 0" class="flex items-center justify-between text-primary-600 dark:text-primary-300">
@@ -354,7 +354,7 @@
       <A9PaymentDialog
         :show="a9Dialog.open"
         :invoice="a9Dialog.invoice"
-        :reference-minor="referenceMinor"
+        :show-reference="showA9Reference"
         :take-handoff="takeHandoff"
         @close="a9Dialog.open = false; takeHandoff = undefined"
         @paid="onA9Paid"
@@ -398,7 +398,7 @@ import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import DeliveryForm from '@/components/shop/DeliveryForm.vue'
 import { a9OrderError, checkoutLimitKey, matchesOrder, newWalletHandoff, walletMatches } from '@/components/shop/a9PaymentSafety'
 import { capturePaymentSession } from '@/api/authSession'
-import UsdReference from '@/components/shop/UsdReference.vue'
+import UsdtReference from '@/components/shop/UsdtReference.vue'
 import { deliveryProgress, deliveryMethod } from '@/components/shop/delivery'
 import A9PaymentDialog from '@/components/shop/A9PaymentDialog.vue'
 import { a9API, formatA9Raw, type A9PaymentView, type A9WalletBinding } from '@/api/a9'
@@ -437,7 +437,7 @@ const payDialog = reactive({
 const a9Wallet = ref<A9WalletBinding | null>(null)
 const unresolvedA9Products = new Set<number>()
 const takeHandoff = ref<ReturnType<typeof newWalletHandoff>>()
-const referenceMinor = ref(0)
+const showA9Reference = ref(false)
 const a9Dialog = reactive<{ open: boolean; invoice: A9PaymentView | null }>({ open: false, invoice: null })
 const { busy: a9Binding, bindWallet } = useA9WalletAuth()
 
@@ -781,7 +781,7 @@ function continueA9Payment(order: ShopOrder) {
     appStore.showToast('error', 'A9 订单信息不一致，请联系客服核对。', 4000)
     return
   }
-  referenceMinor.value = 0
+  showA9Reference.value = false
   a9Dialog.invoice = order.status === 'pending' ? order.a9_payment : { ...order.a9_payment, wallet_attempted: true }
   a9Dialog.open = true
 }
@@ -886,7 +886,7 @@ async function confirmCheckout() {
       takeHandoff.value = newWalletHandoff(invoice, quotedRaw, a9Session)
       if (invoice.amount_a9_raw !== quotedRaw) appStore.showToast('warning', t('payment.quoteChanged'), 5000)
       closeCheckout()
-      referenceMinor.value = invoice.amount_a9_raw === quotedRaw ? product.price_cny_minor : 0
+      showA9Reference.value = invoice.amount_a9_raw === quotedRaw
       a9Dialog.invoice = invoice
       a9Dialog.open = true
       await loadOrders(1)

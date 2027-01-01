@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores'
 import PaymentMethodMark from '@/components/payment/PaymentMethodMark.vue'
-import UsdReference from '@/components/shop/UsdReference.vue'
+import UsdtReference from '@/components/shop/UsdtReference.vue'
 import { deliveryMethod } from '@/components/shop/delivery'
 import { formatA9Raw } from '@/api/a9'
 import { formatCNY, deliveryRequirement, type PublicProduct } from '@/api/publicShop'
@@ -175,7 +175,7 @@ function submit() {
                 <PaymentMethodMark class="h-7 w-7" type="a9" />
                 <span><strong>TON 钱包</strong><small>{{ isLoggedIn ? '使用 A9 支付' : '登录后使用 A9 支付' }}</small></span>
                 <span class="sheet__quote"><b>{{ formatA9Raw(product.price_a9_raw) }} A9</b>
-                  <UsdReference :minor="priceMinor" /></span>
+                  <UsdtReference :raw="product.price_a9_raw" /></span>
                 <span aria-hidden="true">›</span>
               </button>
               <p class="sheet__hint">{{ isLoggedIn ? '进入商城确认订单，A9 不使用返点抵扣。' : '点击 TON 钱包登录，返回此商品后再确认付款。' }}</p>

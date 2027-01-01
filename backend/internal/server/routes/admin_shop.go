@@ -81,6 +81,7 @@ func RegisterAdminShopRoutes(
 
 		adminGroup.GET("/a9-settings", shopHandler.GetA9PaymentSettings)
 		adminGroup.PUT("/a9-settings", shopHandler.UpdateA9PaymentSettings)
+		adminGroup.PUT("/a9-usdt-reference", shopHandler.SetA9Reference)
 
 		adminGroup.GET("/banners", shopHandler.ListBanners)
 		adminGroup.POST("/banners", shopHandler.CreateBanner)

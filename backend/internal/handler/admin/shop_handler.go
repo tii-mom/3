@@ -333,3 +333,21 @@ func (h *ShopHandler) DeleteCategory(c *gin.Context) {
 	}
 	response.Success(c, gin.H{"message": "category deleted"})
 }
+
+// SetA9Reference only updates the storefront reference. Missing/null is
+// rejected so that only an explicit empty string can clear the rate.
+func (h *ShopHandler) SetA9Reference(c *gin.Context) {
+	var req struct {
+		USDTPerA9 *string `json:"usdt_per_a9"`
+	}
+	if c.ShouldBindJSON(&req) != nil || req.USDTPerA9 == nil {
+		response.BadRequest(c, "usdt_per_a9 must be a decimal string or an empty string")
+		return
+	}
+	ref, err := h.shopService.SetA9Reference(c.Request.Context(), *req.USDTPerA9)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, ref)
+}

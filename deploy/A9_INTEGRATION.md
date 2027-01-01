@@ -66,7 +66,8 @@
 - **A9 钱包登录**：登录页新增“连接 TON 钱包登录”。服务端签发一次性挑战和 HttpOnly 尝试 Cookie；客户端通过 TON Connect 返回 `ton_proof`；服务端校验后签发 3API 原有 Token Pair。
 - **独立钱包账号**：首次成功登录会创建独立的 3API 用户并写入 `a9_wallet_bindings`；一个钱包只对应一个 3API 用户，一个用户只绑定一个钱包。已有邮箱用户可在商城下单弹窗内绑定钱包。
 - **商城 A9 定价**：商品列表返回 `price_a9_raw`（9 位小数原子单位）、`price_a9_source`、`price_a9_available`；后台商品可设置 `price_a9_override_raw` 作为单品专属 A9 价。
-- **统一汇率**：后台“商城管理 → A9 代币支付设置”可修改 `1 A9 = ? CNY`、取整增量和开关。默认值：**1 A9 = ¥0.10，向上取整到 0.01 A9**。
+- **USDT 参考价** 在「商城管理 → A9 代币支付设置」填写 1 A9 对应的 USDT 单价。留空保存后不展示。商品按应付的 A9 数量折算，含向上取整和单品专属价。读取失败时仅显示 A9。设置独立存储在 settings 的 `shop_a9_usdt_per_a9` 项中，无需迁移，不参与定价、下单、到账或历史订单核算。
+- **实际计费** 在「支付开关与计费设置」中管理原有开关、计费基准与取整增量。默认每枚 A9 对应 ¥0.10，向上取整到 0.01 A9。
 - **A9 下单**：登录态 `/shop` 选择 A9 后创建独立的 `a9_payments` 支付单；30 分钟支付窗口，链上备注为 `3API:A9:<商城订单号>`，`query_id` 等于支付单 ID。
 - **支付准备**：服务端查询付款钱包的 A9 JettonWallet，返回 TON Connect 可直接签名的单条交易；附加 0.12 TON，`forward_ton_amount=1`，备注在 forward payload。
 - **链上严格核验**：服务端只信 TonCenter 链上数据，不接受客户端提交的 tx hash。不是只看 v3 `/jetton/transfers` 索引行，而是重新证明：
@@ -108,6 +109,8 @@
 - `POST /api/v1/auth/a9/verify`
 - `GET /api/v1/auth/a9/wallet`（需登录）
 - `POST /api/v1/auth/a9/bind/challenge` / `bind/verify`（需登录）
+- `GET /api/v1/public/shop/a9-usdt-reference` 返回 `usdt_per_a9` 字符串。未设置时返回空串。
+- `PUT /api/v1/admin/shop/a9-usdt-reference` 仅允许管理员保存 `usdt_per_a9`，传入正十进制字符串（最多 7 位整数和 12 位小数）或空字符串。
 - `GET|PUT /api/v1/admin/shop/a9-settings`
 - `GET /api/v1/shop/a9-payments/:id`
 - `POST /api/v1/shop/a9-payments/:id/prepare`
