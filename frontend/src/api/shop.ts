@@ -226,6 +226,9 @@ export const shopAPI = {
 }
 
 export const adminShopAPI = {
+  setA9Reference(usdtPerA9: string) {
+    return apiClient.put<{ usdt_per_a9: string }>('/admin/shop/a9-usdt-reference', { usdt_per_a9: usdtPerA9 })
+  },
   getA9PaymentSettings() {
     return apiClient.get<A9PaymentSettings>('/admin/shop/a9-settings')
   },

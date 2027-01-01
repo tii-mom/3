@@ -21,35 +21,40 @@
     </section>
 
     <section v-if="tab === 'products'" class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-dark-700 dark:bg-dark-900" data-testid="a9-payment-settings">
-      <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h2 class="text-lg font-bold text-gray-950 dark:text-white">A9 代币支付设置</h2>
-          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            商品 A9 价格 = 人民币售价 ÷ 每枚 A9 人民币锚定价，向上取整；单品填写「A9 专属价」时优先使用专属价。修改只影响之后创建的订单。
-          </p>
-          <p v-if="a9Settings" class="mt-2 break-all text-xs text-gray-500 dark:text-gray-400">
-            网络 {{ a9Settings.network }}（{{ a9Settings.chain_id }}） · Jetton Master {{ a9Settings.jetton_master }} · 收款钱包 {{ a9Settings.merchant_wallet }}
-          </p>
-          <p v-if="a9Settings?.config_error" class="mt-2 text-xs font-semibold text-red-600 dark:text-red-300">配置错误：{{ a9Settings.config_error }}</p>
-          <p v-else-if="a9Settings && !a9Settings.payment_ready" class="mt-2 text-xs font-semibold text-amber-600 dark:text-amber-300">当前环境未就绪：配置收款钱包/网络后才会开放 A9 支付。价格仍可预先设置。</p>
-        </div>
-        <form class="grid shrink-0 gap-3 sm:grid-cols-[auto_10rem_10rem_auto] sm:items-end" @submit.prevent="saveA9Settings">
+      <div class="mb-4 flex flex-wrap items-center gap-2">
+        <h2 class="text-lg font-bold text-gray-950 dark:text-white">A9 代币支付设置</h2>
+        <span v-if="a9Settings" class="rounded-md bg-gray-100 px-2 py-1 text-xs text-gray-600 dark:bg-dark-800 dark:text-gray-300">
+          {{ a9Settings.effective_enabled ? '支付已开启' : '支付未开启' }}
+        </span>
+      </div>
+      <A9ReferenceSetting @loaded="usdtRate = $event" />
+      <p v-if="a9Settings?.config_error" class="mt-2 text-xs font-semibold text-red-600 dark:text-red-300">配置错误：{{ a9Settings.config_error }}</p>
+      <p v-else-if="a9Settings && !a9Settings.payment_ready" class="mt-2 text-xs font-semibold text-amber-600 dark:text-amber-300">当前环境未就绪：配置收款钱包/网络后才会开放 A9 支付。价格仍可预先设置。</p>
+      <details class="mt-4 border-t border-gray-100 pt-3 dark:border-dark-700">
+        <summary class="cursor-pointer text-sm font-semibold text-gray-700 dark:text-gray-200">支付开关与计费设置</summary>
+        <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">
+          商品售价除以计费基准后向上取整，专属价优先。修改计费设置会影响新订单，与 USDT 参考价无关。
+        </p>
+        <form class="grid shrink-0 gap-3 mt-3 sm:grid-cols-2 sm:items-end xl:grid-cols-[auto_12rem_12rem_auto] xl:justify-start" @submit.prevent="saveA9Settings">
           <label class="flex cursor-pointer items-center gap-2 pb-2.5 text-sm font-semibold text-gray-700 dark:text-gray-200">
             <input v-model="a9SettingsForm.enabled" type="checkbox" class="h-4 w-4 rounded border-gray-300"> 开启
           </label>
           <label class="shop-field">
-            <span>1 A9 = ? 元人民币</span>
+            <span>计费基准（元 / A9）</span>
             <input v-model.trim="a9SettingsForm.cny_per_a9" type="text" inputmode="decimal" class="input-field w-full" placeholder="0.10" required>
           </label>
           <label class="shop-field">
             <span>价格向上取整到（A9）</span>
             <input v-model.trim="a9SettingsForm.round_increment_a9" type="text" inputmode="decimal" class="input-field w-full" placeholder="0.01" required>
           </label>
-          <button type="submit" class="btn-primary h-11 justify-center rounded-lg px-4 text-sm" :disabled="savingA9Settings">
-            {{ savingA9Settings ? '保存中...' : '保存设置' }}
+          <button type="submit" class="btn-primary h-11 justify-center rounded-lg px-4 text-sm" :disabled="!a9Settings || savingA9Settings">
+            {{ savingA9Settings ? '保存中...' : '保存计费设置' }}
           </button>
         </form>
-      </div>
+        <p v-if="a9Settings" class="mt-2 break-all text-xs text-gray-500 dark:text-gray-400">
+          网络 {{ a9Settings.network }}（{{ a9Settings.chain_id }}） · Jetton Master {{ a9Settings.jetton_master }} · 收款钱包 {{ a9Settings.merchant_wallet }}
+        </p>
+      </details>
     </section>
 
     <section v-if="tab === 'products'" class="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-900">
@@ -84,6 +89,7 @@
                 <div>¥{{ money(product.price_cny_minor) }}</div>
                 <div v-if="(product.price_a9_raw || 0) > 0" class="mt-0.5 text-xs font-semibold text-primary-600 dark:text-primary-300">
                   {{ formatA9Raw(product.price_a9_raw) }} A9<template v-if="product.price_a9_source === 'override'"> · 专属价</template>
+                  <span class="block font-normal text-gray-500 dark:text-gray-400">{{ usdtLabel(product.price_a9_raw, usdtRate) }}</span>
                 </div>
               </td>
               <td class="px-5 py-4">{{ typeLabel(product.product_type) }}</td>
@@ -115,7 +121,7 @@
               </div>
               <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
                 <span class="text-sm font-semibold text-gray-950 tabular-nums dark:text-white">¥{{ money(product.price_cny_minor) }}</span>
-                <span v-if="(product.price_a9_raw || 0) > 0" class="font-semibold text-primary-600 dark:text-primary-300">{{ formatA9Raw(product.price_a9_raw) }} A9</span>
+                <span v-if="(product.price_a9_raw || 0) > 0" class="font-semibold text-primary-600 dark:text-primary-300">{{ formatA9Raw(product.price_a9_raw) }} A9 {{ usdtLabel(product.price_a9_raw, usdtRate) }}</span>
                 <span>{{ typeLabel(product.product_type) }}</span>
                 <span>佣金 {{ (product.commission_bps / 100).toFixed(0) }}%</span>
               </div>
@@ -627,6 +633,8 @@ import {
   type ShopProduct,
   type ShopProductPayload
 } from '@/api/shop'
+import A9ReferenceSetting from './A9ReferenceSetting.vue'
+import { usdtLabel } from '@/components/shop/usdtReference'
 import { formatA9Raw } from '@/api/a9'
 import { SHOP_CATEGORIES } from '@/constants/shop'
 import { resizeImageForUpload } from '@/utils/imageResize'
@@ -671,6 +679,7 @@ const RAW_IMAGE_MAX_BYTES = 12 * 1024 * 1024
 const productDialog = reactive({ open: false, id: 0 })
 const bannerDialog = reactive({ open: false, id: 0 })
 const productA9Override = ref<number | null>(null)
+const usdtRate = ref('')
 const a9Settings = ref<A9PaymentSettings | null>(null)
 const a9SettingsForm = reactive({
   enabled: true,

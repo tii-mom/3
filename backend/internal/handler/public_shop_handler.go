@@ -180,3 +180,13 @@ type AdminShopDeliveryHandler struct {
 func NewAdminShopDeliveryHandler(shopService *service.ShopService) *AdminShopDeliveryHandler {
 	return &AdminShopDeliveryHandler{shopService: shopService}
 }
+
+func (h *PublicShopHandler) GetA9Reference(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	ref, err := h.shopService.GetA9Reference(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, ref)
+}

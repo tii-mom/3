@@ -11,13 +11,13 @@ import { useA9WalletAuth } from '@/composables/useA9WalletAuth'
 import { ensureBoundWalletConnected, sendA9WalletTransaction } from '@/composables/useA9TonConnect'
 import { capturePaymentSession } from '@/api/authSession'
 import { checkedTransfer, pending, sameInvoice, walletMatches } from './a9PaymentSafety'
-import UsdReference from './UsdReference.vue'
+import UsdtReference from './UsdtReference.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 
 const props = defineProps<{
   show: boolean
   invoice: A9PaymentView | null
-  referenceMinor?: number
+  showReference?: boolean
   takeHandoff?: (invoice: A9PaymentView) => boolean
 }>()
 const emit = defineEmits<{
@@ -281,8 +281,8 @@ onBeforeUnmount(() => {
           <span class="text-sm text-gray-500 dark:text-gray-400">应付 A9</span>
           <strong class="min-w-0 break-all text-right text-2xl tabular-nums text-gray-950 dark:text-white">{{ formatA9Raw(current.amount_a9_raw) }} A9</strong>
         </div>
-        <UsdReference v-if="referenceMinor && !isPaid && current.amount_a9_raw === invoice?.amount_a9_raw"
-          class="block text-right text-gray-600 dark:text-gray-300" :minor="referenceMinor" detail />
+        <UsdtReference v-if="showReference && !isPaid && current.amount_a9_raw === invoice?.amount_a9_raw"
+          class="block text-right text-gray-600 dark:text-gray-300" :raw="current.amount_a9_raw" detail />
         <div class="mt-3 space-y-1.5 text-xs text-gray-500 dark:text-gray-400">
           <div class="flex justify-between gap-3"><span>{{ orderTypeLabel }}</span><span class="min-w-0 break-all text-right font-mono">{{ current.order_no }}</span></div>
           <div class="flex justify-between gap-3"><span>付款钱包</span><span class="font-mono" :title="current.payer_wallet">{{ shortAddress(current.payer_wallet) }}</span></div>
